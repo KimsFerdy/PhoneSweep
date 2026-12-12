@@ -58,6 +58,7 @@ ps::Page ParsePage(std::string_view s)
     if (s == "queue") return ps::Page::SaveQueue;
     if (s == "nuke") return ps::Page::Nuke;
     if (s == "reports") return ps::Page::Reports;
+    if (s == "swap") return ps::Page::Swap;
     return ps::Page::Overview;
 }
 
@@ -81,6 +82,8 @@ CmdLine ParseArgs()
             c.frames = std::max(1, std::atoi(v3->c_str()));
         else if (auto v4 = value("--scale"))
             c.app.forcedScale = static_cast<float>(std::atof(v4->c_str()));
+        else if (auto vt = value("--theme"))
+            c.app.forcedTheme = (*vt == "dark") ? 1 : 2;
         else if (auto v5 = value("--size"))
             sscanf_s(v5->c_str(), "%dx%d", &c.width, &c.height);
         else if (auto v6 = value("--workspace")) {

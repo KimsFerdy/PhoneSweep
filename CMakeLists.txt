@@ -59,6 +59,7 @@ add_library(PhoneSweepCore STATIC
     src/transfer/LocalPath.cpp
     src/transfer/Manifest.cpp
     src/transfer/Puller.cpp
+    src/transfer/SwapPlan.cpp
     src/nuke/NukePlan.cpp
     src/nuke/Nuker.cpp
     src/nuke/NukeSelfTest.cpp
@@ -107,6 +108,7 @@ add_executable(PhoneSweep WIN32
     src/screens/PreviewKit.cpp
     src/screens/FilePreview.cpp
     src/screens/FileDeleter.cpp
+    src/screens/SwapPage.cpp
     src/platform/AudioPlayer.cpp
     src/thumbs/ThumbCache.cpp
     res/PhoneSweep.manifest
@@ -140,6 +142,7 @@ add_executable(PhoneSweepTests
     tests/test_m10.cpp
     tests/test_preview.cpp
     tests/test_update.cpp
+    tests/test_swap.cpp
 )
 target_link_libraries(PhoneSweepTests PRIVATE PhoneSweepCore doctest::doctest)
 add_test(NAME PhoneSweepTests COMMAND PhoneSweepTests)

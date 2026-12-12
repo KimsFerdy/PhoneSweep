@@ -61,7 +61,7 @@ App::App(IPlatform& platform, AppOptions opts)
     , m_settings(Settings::Load())
     , m_ctx{ .platform = platform, .settings = m_settings, .jobs = m_jobs, .files = m_files, .scan = m_scan,
           .thumbs = m_thumbs, .apps = m_apps, .restrictions = m_restrictions,
-          .saveQueue = m_saveQueue, .verified = m_verified, .usage = m_usage }
+          .saveQueue = m_saveQueue, .verified = m_verified, .usage = m_usage, .swap = m_swap }
     , m_home(std::make_unique<HomeScreen>())
     , m_workspace(std::make_unique<WorkspaceScreen>())
 {
@@ -150,8 +150,10 @@ void App::ApplyScale()
     const float scale = m_opts.forcedScale > 0.0f ? m_opts.forcedScale
         : m_settings.uiScalePercent > 0           ? m_settings.uiScalePercent / 100.0f
                                                   : m_platform.DpiScale();
+    theme::SetLight(m_opts.forcedTheme == 1 ? false : m_opts.forcedTheme == 2 ? true : m_settings.lightTheme);
     theme::Apply(scale);
     m_appliedScalePercent = m_settings.uiScalePercent;
+    m_appliedLight = m_settings.lightTheme;
 }
 
 void App::HandleRequests()
@@ -177,7 +179,7 @@ void App::HandleRequests()
             InitAdb();
         }
     }
-    if (m_appliedScalePercent != m_settings.uiScalePercent)
+    if (m_appliedScalePercent != m_settings.uiScalePercent || m_appliedLight != m_settings.lightTheme)
         ApplyScale();
 
     if (m_ctx.requestScan) {
@@ -374,6 +376,90 @@ void App::PumpAutoNuke()
         std::lock_guard l(shared->mutex);
         shared->gone.insert(shared->gone.end(), removed.begin(), removed.end());
         shared->running = false;
+    });
+}
+
+void App::PumpSwap()
+{
+    const double now = ImGui::GetTime();
+
+    // 1. Result of the last phone delete.
+    {
+        std::vector<std::string> released, gone;
+        bool done = false;
+        {
+            std::lock_guard l(m_swapDelete->mutex);
+            if (m_swapDelete->done) {
+                done = true;
+                released.swap(m_swapDelete->released);
+                gone.swap(m_swapDelete->gone);
+                m_swapDelete->done = false;
+            }
+        }
+        if (done) {
+            m_swap.OnDeleteResult(released, gone);
+            if (!gone.empty()) {
+                m_files.RemovePaths(gone);
+                ui::Toast(std::format("Swapped {} photo{} to the PC", gone.size(), gone.size() == 1 ? "" : "s"));
+            }
+            if (gone.size() < released.size())
+                ui::Toast(std::format("{} photo{} could not be removed from the phone (the PC copy is safe)", released.size() - gone.size(),
+                              released.size() - gone.size() == 1 ? "" : "s"),
+                    ui::ToastKind::Error);
+        }
+    }
+
+    // 2. A list that belongs to another phone is dropped, never acted on.
+    if (m_swap.Count() > 0 && m_swap.Serial() != m_ctx.activeSerial) {
+        bool running;
+        {
+            std::lock_guard l(m_swapDelete->mutex);
+            running = m_swapDelete->running;
+        }
+        if (!running)
+            m_swap.Clear();
+        return;
+    }
+
+    // 3. Copies: ask the queue. "Done" / "Skipped" mean the PC copy was verified (size + MD5).
+    //    A path the queue no longer knows (cleared) or that failed never reaches the delete list.
+    for (const auto& p : m_swap.CopyingPaths()) {
+        const auto st = m_saveQueue.StateOf(p);
+        if (st && (*st == SaveState::Done || *st == SaveState::Skipped))
+            m_swap.OnVerified(p);
+        else if (!st || *st == SaveState::Failed)
+            m_swap.OnFailed(p);
+    }
+
+    // 4. Release what is verified and past its Undo window.
+    if (!m_ctx.adb || !m_ctx.ActiveConnected())
+        return;
+    {
+        std::lock_guard l(m_swapDelete->mutex);
+        if (m_swapDelete->running || m_swapDelete->done)
+            return;
+    }
+    auto due = m_swap.TakeDue(now);
+    if (due.empty())
+        return;
+    {
+        std::lock_guard l(m_swapDelete->mutex);
+        m_swapDelete->running = true;
+        m_swapDelete->released = due;
+    }
+    auto shared = m_swapDelete;
+    auto adb = m_ctx.adb;
+    const std::string serial = m_ctx.activeSerial;
+    const auto tmp = Settings::DataDir() / L"tmp";
+    m_jobs.Submit("Removing swapped photos from the phone", JobPriority::Normal, [shared, adb, serial, due, tmp](Job& job, std::stop_token st) {
+        job.SetDetail(std::format("{} photos", due.size()));
+        LogWarn("Swap: deleting {} verified photos from the phone", due.size());
+        auto removed = DeleteFiles(*adb, serial, due, tmp, st);
+        CleanMediaStore(*adb, serial, removed, st);
+        std::lock_guard l(shared->mutex);
+        shared->gone = std::move(removed);
+        shared->running = false;
+        shared->done = true;
     });
 }
 
@@ -647,10 +733,12 @@ void App::Frame()
         for (const auto& e : m_saveQueue.DrainVerified()) {
             m_verified.Add(e, folder);
             // Move mode: verified files leave the phone. APK backups never do.
-            if (m_settings.autoNukeSaved && e.kind == "file")
+            // Swapped photos are excluded: they have their own delete, behind the Undo window.
+            if (m_settings.autoNukeSaved && e.kind == "file" && !m_swap.InSwap(e.devicePath))
                 m_autoNukePending.push_back(e.devicePath);
         }
         PumpAutoNuke();
+        PumpSwap();
     }
 
     // Report finished cache clearing.
@@ -751,10 +839,19 @@ void App::DrawSettings()
         ImGui::Dummy(ImVec2(0, S(6)));
         ui::DimText("Units");
         int units = m_settings.binaryUnits ? 1 : 0;
-        changed |= ImGui::RadioButton("GB (decimal)", &units, 0);
+        changed |= ui::Radio("GB (decimal)", &units, 0);
         ImGui::SameLine();
-        changed |= ImGui::RadioButton("GiB (binary)", &units, 1);
+        changed |= ui::Radio("GiB (binary)", &units, 1);
         m_settings.binaryUnits = units == 1;
+        ImGui::Dummy(ImVec2(0, S(6)));
+        ui::DimText("Appearance");
+        {
+            int look = m_settings.lightTheme ? 0 : 1;
+            changed |= ui::Radio("Light", &look, 0);
+            ImGui::SameLine();
+            changed |= ui::Radio("Dark", &look, 1);
+            m_settings.lightTheme = look == 0;
+        }
         ImGui::Dummy(ImVec2(0, S(6)));
         ui::DimText("UI scale");
         static constexpr int kScales[] = { 0, 100, 125, 150 };
@@ -762,7 +859,7 @@ void App::DrawSettings()
         for (int i = 0; i < 4; ++i) {
             if (i)
                 ImGui::SameLine();
-            if (ImGui::RadioButton(kScaleNames[i], m_settings.uiScalePercent == kScales[i])) {
+            if (ui::Radio(kScaleNames[i], m_settings.uiScalePercent == kScales[i])) {
                 m_settings.uiScalePercent = kScales[i];
                 changed = true;
             }
@@ -851,9 +948,9 @@ void App::DrawSettings()
         ImGui::Dummy(ImVec2(0, S(6)));
         ui::DimText("Verification");
         int verify = m_settings.verifyMd5 ? 1 : 0;
-        changed |= ImGui::RadioButton("Size only (faster)", &verify, 0);
+        changed |= ui::Radio("Size only (faster)", &verify, 0);
         ImGui::SameLine();
-        changed |= ImGui::RadioButton("Size + MD5 (recommended)", &verify, 1);
+        changed |= ui::Radio("Size + MD5 (recommended)", &verify, 1);
         m_settings.verifyMd5 = verify == 1;
 
         ImGui::Dummy(ImVec2(0, S(6)));
@@ -866,7 +963,7 @@ void App::DrawSettings()
         for (int i = 0; i < 3; ++i) {
             if (i)
                 ImGui::SameLine();
-            if (ImGui::RadioButton(kPolicies[i], m_settings.conflictPolicy == i)) {
+            if (ui::Radio(kPolicies[i], m_settings.conflictPolicy == i)) {
                 m_settings.conflictPolicy = i;
                 changed = true;
             }
@@ -896,7 +993,7 @@ void App::DrawSettings()
         for (int i = 0; i < 3; ++i) {
             if (i)
                 ImGui::SameLine();
-            if (ImGui::RadioButton(kMinNames[i], m_settings.minFileSizeKB == kMin[i])) {
+            if (ui::Radio(kMinNames[i], m_settings.minFileSizeKB == kMin[i])) {
                 m_settings.minFileSizeKB = kMin[i];
                 changed = true;
             }
@@ -922,7 +1019,7 @@ void App::DrawSettings()
         for (int i = 0; i < 4; ++i) {
             if (i)
                 ImGui::SameLine();
-            if (ImGui::RadioButton(kNames[i], m_settings.thumbCacheMB == kSizes[i])) {
+            if (ui::Radio(kNames[i], m_settings.thumbCacheMB == kSizes[i])) {
                 m_settings.thumbCacheMB = kSizes[i];
                 changed = true;
             }

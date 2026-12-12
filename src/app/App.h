@@ -11,6 +11,7 @@
 #include "thumbs/ThumbCache.h"
 #include "transfer/Manifest.h"
 #include "transfer/Puller.h"
+#include "transfer/SwapPlan.h"
 #include "util/JobSystem.h"
 #include "update/Update.h"
 
@@ -27,6 +28,7 @@ class WirelessDialog;
 struct AppOptions {
     FakeScenario fake = FakeScenario::None;
     float forcedScale = 0.0f; // >0 overrides DPI + settings (screenshots)
+    int forcedTheme = 0;      // 1 = dark, 2 = light (screenshots); 0 = use settings
     Route startRoute = Route::Home;
     Page startPage = Page::Overview;
     bool startWithLog = false;
@@ -75,6 +77,7 @@ private:
     RestrictionLog m_restrictions{ Settings::DataDir() / L"restrictions.json" };
     VerifiedIndex m_verified;
     UsageStore m_usage;
+    SwapPlan m_swap;
     JobSystem m_jobs{ 4 }; // declared after what its jobs touch, so it joins first
     SaveQueue m_saveQueue{ m_jobs };
     ThumbCache m_thumbs{ m_platform, m_jobs };
@@ -102,6 +105,16 @@ private:
     std::shared_ptr<AutoNuke> m_autoNuke = std::make_shared<AutoNuke>();
     void PumpAutoNuke();
 
+    // Swap: verified swaps leave the phone after the Undo window, never before.
+    struct SwapDelete {
+        std::mutex mutex;
+        std::vector<std::string> released; // what the running job was asked to delete
+        std::vector<std::string> gone;     // filled by the job
+        bool running = false, done = false;
+    };
+    std::shared_ptr<SwapDelete> m_swapDelete = std::make_shared<SwapDelete>();
+    void PumpSwap();
+
     // Cleanup deletions (duplicates / junk).
     struct CleanupDelete {
         std::mutex mutex;
@@ -115,6 +128,7 @@ private:
     std::unique_ptr<HomeScreen> m_home;
     std::unique_ptr<WorkspaceScreen> m_workspace;
     int m_appliedScalePercent = -1;
+    bool m_appliedLight = true;
     int m_settingsTab = 0;
 };
 

@@ -10,6 +10,7 @@
 #include "screens/CleanupPage.h"
 #include "report/Exporter.h"
 #include "screens/NukePage.h"
+#include "screens/SwapPage.h"
 #include "screens/ReportsPage.h"
 #include "screens/BackupPage.h"
 #include "transfer/Puller.h"
@@ -38,19 +39,21 @@ constexpr const char* kContentWindow = "###Content";
 struct NavItem {
     Page page;
     const char* icon;
-    const char* label;
-    const char* futureVersion; // non-null = greyed out, "coming in vX"
+    const char* label;      // full name (tooltip)
+    const char* shortLabel; // fits under the icon on the rail
+    const char* blurb;      // one-line page subtitle
 };
 
 constexpr NavItem kNav[] = {
-    { Page::Overview, ICON_GAUGE, "Overview", nullptr },
-    { Page::Files, ICON_FILES, "Files", nullptr },
-    { Page::Cleanup, ICON_BROOM, "Cleanup", nullptr },
-    { Page::Apps, ICON_CUBES, "Apps", nullptr },
-    { Page::Background, ICON_POWER, "Background & Startup", nullptr },
-    { Page::SaveQueue, ICON_DOWNLOAD, "Backup", nullptr },
-    { Page::Nuke, ICON_FIRE, "Nuke", nullptr },
-    { Page::Reports, ICON_FILE_EXPORT, "Reports", nullptr },
+    { Page::Overview, ICON_GAUGE, "Overview", "Overview", "" },
+    { Page::Files, ICON_FILES, "Files", "Files", "Browse everything on the phone, mark what to keep." },
+    { Page::Cleanup, ICON_BROOM, "Cleanup", "Cleanup", "Duplicates, junk and big files you can safely drop." },
+    { Page::Apps, ICON_CUBES, "Apps", "Apps", "What is installed, what it can access, what to remove." },
+    { Page::Background, ICON_POWER, "Background & Startup", "Startup", "Apps that start at boot or keep running in the background." },
+    { Page::SaveQueue, ICON_DOWNLOAD, "Backup", "Backup", "Save to the PC, verified before anything is deleted." },
+    { Page::Nuke, ICON_FIRE, "Nuke", "Nuke", "Free the phone in one go. Only verified saves are deleted." },
+    { Page::Reports, ICON_FILE_EXPORT, "Reports", "Reports", "Export lists and reports to share with an AI assistant." },
+    { Page::Swap, ICON_ROTATE, "Swap", "Swap", "Flip through photos: left keeps it on the phone, right moves it to the PC." },
 };
 
 // Stand-in for screens that arrive in later milestones.
@@ -81,6 +84,7 @@ WorkspaceScreen::WorkspaceScreen()
     m_pages[static_cast<size_t>(Page::SaveQueue)] = std::make_unique<BackupPage>();
     m_pages[static_cast<size_t>(Page::Nuke)] = std::make_unique<NukePage>();
     m_pages[static_cast<size_t>(Page::Reports)] = std::make_unique<ReportsPage>();
+    m_pages[static_cast<size_t>(Page::Swap)] = std::make_unique<SwapPage>();
 }
 
 WorkspaceScreen::~WorkspaceScreen() = default;
@@ -109,6 +113,10 @@ void WorkspaceScreen::Draw(AppContext& ctx)
     ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 0.0f);
     ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, 0.0f);
 
+    // Full-height icon rail on the left; everything else stacks in the right column.
+    DrawSidebar(ctx, ImGui::GetContentRegionAvail().y);
+    ImGui::SameLine(0, 0);
+    ImGui::BeginGroup();
     DrawTopBar(ctx);
     if (!ctx.ActiveConnected())
         DrawDisconnectBanner(ctx);
@@ -116,10 +124,15 @@ void WorkspaceScreen::Draw(AppContext& ctx)
         DrawScanStrip(ctx);
 
     const float midH = ImGui::GetContentRegionAvail().y - S(StatusBarHeight);
-    DrawSidebar(ctx, midH);
-    ImGui::SameLine(0, 0);
-    DrawDockArea(ctx, ImGui::GetContentRegionAvail().x, midH);
+    const bool showActivity = vp->WorkSize.x >= S(ActivityHideBelow);
+    const float actW = showActivity ? S(ActivityWidth) : 0.0f;
+    DrawDockArea(ctx, ImGui::GetContentRegionAvail().x - actW, midH);
+    if (showActivity) {
+        ImGui::SameLine(0, 0);
+        DrawActivity(ctx, midH);
+    }
     DrawStatusBar(ctx);
+    ImGui::EndGroup();
 
     ImGui::PopStyleVar(2);
     ImGui::End();
@@ -138,7 +151,7 @@ void WorkspaceScreen::Draw(AppContext& ctx)
 void WorkspaceScreen::DrawTopBar(AppContext& ctx)
 {
     const float h = S(TopBarHeight);
-    ImGui::PushStyleColor(ImGuiCol_ChildBg, Panel);
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, Background);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(S(10), 0));
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(S(10), S(8)));
     ImGui::BeginChild("##topbar", ImVec2(0, h), ImGuiChildFlags_AlwaysUseWindowPadding, ImGuiWindowFlags_NoScrollbar);
@@ -240,7 +253,7 @@ void WorkspaceScreen::DrawTopBar(AppContext& ctx)
     ImGui::SameLine(0, S(6));
     centerFrame();
     if (ctx.showLog)
-        ImGui::PushStyleColor(ImGuiCol_Button, Hex(0x3DD6C6, 0.14f));
+        ImGui::PushStyleColor(ImGuiCol_Button, AccentA(0.14f));
     if (ui::GhostButton(logLabel))
         ctx.showLog = !ctx.showLog;
     if (ctx.showLog)
@@ -290,68 +303,181 @@ void WorkspaceScreen::DrawScanStrip(AppContext& ctx)
 
 void WorkspaceScreen::DrawSidebar(AppContext& ctx, float height)
 {
-    const bool collapsed = ImGui::GetMainViewport()->WorkSize.x < S(SidebarCollapseBelow);
-    const float w = S(collapsed ? SidebarCollapsedWidth : SidebarWidth);
+    const float w = S(SidebarWidth);
 
     ImGui::PushStyleColor(ImGuiCol_ChildBg, Panel);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(S(8), S(10)));
-    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, S(2)));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(S(8), S(14)));
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, S(4)));
     ImGui::BeginChild("##sidebar", ImVec2(w, height), ImGuiChildFlags_AlwaysUseWindowPadding, ImGuiWindowFlags_NoScrollbar);
 
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    const float itemH = S(36);
+
+    // Right edge hairline separates the rail from the page.
+    {
+        const ImVec2 wp = ImGui::GetWindowPos();
+        dl->AddLine(ImVec2(wp.x + w - 1, wp.y), ImVec2(wp.x + w - 1, wp.y + height), U32(Border));
+    }
+
+    // Brand mark: rounded teal tile with the app glyph.
+    {
+        const float tile = S(40);
+        const ImVec2 p = ImGui::GetCursorScreenPos();
+        const float iw = ImGui::GetContentRegionAvail().x;
+        const ImVec2 a(p.x + (iw - tile) * 0.5f, p.y);
+        dl->AddRectFilled(a, ImVec2(a.x + tile, a.y + tile), U32(AccentDeep), S(12));
+        Font f(GetFonts().uiStrong, FontBase + 3);
+        const ImVec2 ts = ImGui::CalcTextSize(ICON_BROOM);
+        dl->AddText(ImVec2(a.x + (tile - ts.x) * 0.5f, a.y + (tile - ts.y) * 0.5f), IM_COL32(255, 255, 255, 255), ICON_BROOM);
+        ImGui::Dummy(ImVec2(iw, tile + S(18)));
+    }
+
+    const float itemH = S(60);
     for (const auto& item : kNav) {
-        if (item.futureVersion) {
-            ImGui::Dummy(ImVec2(0, S(8)));
-            ui::HLine(0.8f);
-            ImGui::Dummy(ImVec2(0, S(8)));
-        }
         const bool active = ctx.page == item.page;
-        const bool future = item.futureVersion != nullptr;
         const bool danger = item.page == Page::Nuke;
 
         ImGui::PushID(static_cast<int>(item.page));
         const ImVec2 p = ImGui::GetCursorScreenPos();
         const float iw = ImGui::GetContentRegionAvail().x;
-        const bool clicked = ImGui::InvisibleButton("##nav", ImVec2(iw, itemH)) && !future;
+        const bool clicked = ImGui::InvisibleButton("##nav", ImVec2(iw, itemH));
         const bool hovered = ImGui::IsItemHovered();
-        if (hovered && !future)
+        if (hovered)
             ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
         if (clicked)
             ctx.page = item.page;
 
-        if (active || (hovered && !future))
-            dl->AddRectFilled(p, ImVec2(p.x + iw, p.y + itemH), U32(active ? PanelRaised : PanelHover, active ? 1.0f : 0.6f), S(RoundButton));
+        const ImVec4 tint = danger ? Danger : Accent;
         if (active)
-            dl->AddRectFilled(ImVec2(p.x, p.y + S(8)), ImVec2(p.x + S(3), p.y + itemH - S(8)), U32(Accent), S(2));
+            dl->AddRectFilled(p, ImVec2(p.x + iw, p.y + itemH), U32(tint, 0.14f), S(12));
+        else if (hovered)
+            dl->AddRectFilled(p, ImVec2(p.x + iw, p.y + itemH), U32(PanelHover, 0.8f), S(12));
 
-        const ImVec4 col = future ? Mix(TextDim, Panel, 0.45f) : danger ? Danger : active ? Text : TextDim;
-        const float ty = p.y + (itemH - ImGui::GetTextLineHeight()) * 0.5f;
-        const float iconX = collapsed ? p.x + (iw - S(FontBase * 1.25f)) * 0.5f : p.x + S(12);
-        dl->AddText(ImVec2(iconX, ty), U32(danger ? Danger : active ? Accent : col), item.icon);
-        if (!collapsed) {
-            dl->AddText(ImVec2(p.x + S(40), ty), U32(col), item.label);
-            if (future) {
-                Font f(GetFonts().ui, FontSmall - 1);
-                const ImVec2 ts = ImGui::CalcTextSize(item.futureVersion);
-                dl->AddText(ImVec2(p.x + iw - ts.x - S(10), p.y + (itemH - ts.y) * 0.5f), U32(col), item.futureVersion);
-            }
-            // Badge: high-risk apps on Apps (UI spec: "Apps 3⚠").
-            if (item.page == Page::Apps) {
-                if (const size_t high = ctx.apps.HighRiskCount(); high) {
-                    Font f(GetFonts().uiStrong, FontSmall - 1);
-                    const std::string badge = std::format("{} " ICON_WARNING, high);
-                    const ImVec2 ts = ImGui::CalcTextSize(badge.c_str());
-                    const ImVec2 bmax(p.x + iw - S(8), p.y + (itemH + ts.y) * 0.5f + S(2));
-                    const ImVec2 bmin(bmax.x - ts.x - S(12), bmax.y - ts.y - S(4));
-                    dl->AddRectFilled(bmin, bmax, U32(Warning, 0.16f), (bmax.y - bmin.y) * 0.5f);
-                    dl->AddText(ImVec2(bmin.x + S(6), bmin.y + S(2)), U32(Warning), badge.c_str());
-                }
+        const ImVec4 col = danger ? Danger : active ? Accent : TextDim;
+        {
+            Font f(GetFonts().ui, FontBase + 3);
+            const ImVec2 ts = ImGui::CalcTextSize(item.icon);
+            dl->AddText(ImVec2(p.x + (iw - ts.x) * 0.5f, p.y + S(10)), U32(col), item.icon);
+        }
+        {
+            Font f(active ? GetFonts().uiStrong : GetFonts().ui, FontSmall - 1);
+            const ImVec2 ts = ImGui::CalcTextSize(item.shortLabel);
+            dl->AddText(ImVec2(p.x + (iw - ts.x) * 0.5f, p.y + itemH - ts.y - S(8)), U32(col), item.shortLabel);
+        }
+        // Badge: high-risk apps on Apps (UI spec: "Apps 3⚠").
+        if (item.page == Page::Apps) {
+            if (const size_t high = ctx.apps.HighRiskCount(); high) {
+                Font f(GetFonts().uiStrong, FontSmall - 2);
+                const std::string badge = std::format("{}", high);
+                const ImVec2 ts = ImGui::CalcTextSize(badge.c_str());
+                const float r = std::max(ts.x, ts.y) * 0.5f + S(3);
+                const ImVec2 c(p.x + iw - S(14), p.y + S(12));
+                dl->AddCircleFilled(c, r, U32(Warning));
+                dl->AddText(ImVec2(c.x - ts.x * 0.5f, c.y - ts.y * 0.5f), IM_COL32(255, 255, 255, 255), badge.c_str());
             }
         }
-        if (hovered && (collapsed || future))
-            ImGui::SetTooltip("%s%s", item.label, future ? std::format(" (coming in {})", item.futureVersion).c_str() : "");
+        if (hovered)
+            ImGui::SetTooltip("%s", item.label);
         ImGui::PopID();
+    }
+
+    ImGui::EndChild();
+    ImGui::PopStyleVar(2);
+    ImGui::PopStyleColor();
+}
+
+void WorkspaceScreen::DrawActivity(AppContext& ctx, float height)
+{
+    // Pull new log lines; keep user-facing ones only (adb command echoes stay in the Log panel).
+    {
+        std::vector<LogEntry> fresh;
+        m_activityNext = Log::Get().Snapshot(m_activityNext, fresh);
+        for (auto& e : fresh)
+            if (e.level != LogLevel::AdbCmd)
+                m_activity.push_back(std::move(e));
+        constexpr size_t kKeep = 200;
+        if (m_activity.size() > kKeep)
+            m_activity.erase(m_activity.begin(), m_activity.end() - static_cast<std::ptrdiff_t>(kKeep));
+    }
+
+    const float w = S(ActivityWidth);
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, Panel);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(S(18), S(16)));
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, S(6)));
+    ImGui::BeginChild("##activity", ImVec2(w, height), ImGuiChildFlags_AlwaysUseWindowPadding);
+
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    {
+        const ImVec2 wp = ImGui::GetWindowPos();
+        dl->AddLine(ImVec2(wp.x, wp.y), ImVec2(wp.x, wp.y + height), U32(Border));
+    }
+
+    {
+        Font f(GetFonts().uiStrong, FontBase + 2);
+        ImGui::TextUnformatted("Activity");
+    }
+    ImGui::Dummy(ImVec2(0, S(6)));
+
+    const float lineX = ImGui::GetWindowPos().x + S(26);
+    const float textX = S(46);
+    const float r = S(5);
+
+    // Timeline spine drawn first so dots sit on top.
+    const ImVec2 start = ImGui::GetCursorScreenPos();
+    const float spineTop = start.y + S(8);
+
+    // "Now" marker.
+    {
+        Font f(GetFonts().uiStrong, FontSmall);
+        const ImVec2 ts = ImGui::CalcTextSize("Now");
+        const ImVec2 a(start.x, start.y);
+        const ImVec2 b(a.x + ts.x + S(20), a.y + ts.y + S(6));
+        dl->AddRectFilled(a, b, U32(AccentDeep), (b.y - a.y) * 0.5f);
+        dl->AddText(ImVec2(a.x + S(10), a.y + S(3)), IM_COL32(255, 255, 255, 255), "Now");
+        ImGui::Dummy(ImVec2(0, b.y - a.y + S(14)));
+    }
+
+    // Running jobs first (live), then log lines newest → oldest.
+    const std::vector<JobPtr> jobs = ctx.jobs.Visible();
+    float lastY = spineTop;
+    auto emit = [&](const ImVec4& dot, const std::string& text, const std::string& when, bool live) {
+        const ImVec2 p = ImGui::GetCursorScreenPos();
+        const float tw = w - textX - S(18);
+        ImGui::SetCursorPosX(textX);
+        ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + tw);
+        ImGui::TextUnformatted(text.c_str());
+        ImGui::PopTextWrapPos();
+        ImGui::SetCursorPosX(textX);
+        {
+            Font f(GetFonts().ui, FontSmall - 1);
+            ui::DimText(when);
+        }
+        const ImVec2 c(lineX, p.y + S(9));
+        dl->AddLine(ImVec2(lineX, lastY), c, U32(Border), S(2));
+        lastY = c.y;
+        if (live) {
+            dl->AddCircle(c, r + S(3), U32(dot, 0.35f), 0, S(2));
+            dl->AddCircleFilled(c, r, U32(dot));
+        } else {
+            dl->AddCircleFilled(c, r, U32(dot));
+        }
+        ImGui::Dummy(ImVec2(0, S(10)));
+    };
+
+    for (const JobPtr& j : jobs) {
+        const std::string detail = j->Detail();
+        emit(Accent, detail.empty() ? j->Name() : j->Name() + "\n" + detail, "running", true);
+    }
+
+    size_t shown = 0;
+    for (auto it = m_activity.rbegin(); it != m_activity.rend() && shown < 40; ++it, ++shown) {
+        const ImVec4& dot = it->level == LogLevel::Error ? Danger : it->level == LogLevel::Warn ? Warning : Info;
+        const std::time_t t = std::chrono::system_clock::to_time_t(it->time);
+        std::tm tmv{};
+        localtime_s(&tmv, &t);
+        emit(dot, it->text, std::format("{:02}:{:02}", tmv.tm_hour, tmv.tm_min), false);
+    }
+    if (shown == 0 && jobs.empty()) {
+        ui::DimText("Nothing yet. Scans, saves and cleanups will show up here.");
     }
 
     ImGui::EndChild();
@@ -489,6 +615,25 @@ void WorkspaceScreen::DrawStatusBar(AppContext& ctx)
 
 void WorkspaceScreen::DrawPage(AppContext& ctx)
 {
+    // Shared page header (Overview draws its own greeting).
+    if (ctx.page != Page::Overview) {
+        for (const auto& item : kNav) {
+            if (item.page != ctx.page)
+                continue;
+            const bool danger = item.page == Page::Nuke;
+            ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(S(10), S(2)));
+            ui::ColoredText(danger ? Danger : Accent, item.icon);
+            ImGui::SameLine();
+            {
+                Font f(GetFonts().uiStrong, FontBase + 6);
+                ImGui::TextUnformatted(item.label);
+            }
+            ui::DimText(item.blurb);
+            ImGui::PopStyleVar();
+            ImGui::Dummy(ImVec2(0, S(8)));
+            break;
+        }
+    }
     if (auto& page = m_pages[static_cast<size_t>(ctx.page)])
         page->Draw(ctx);
 }

@@ -22,10 +22,11 @@ class RestrictionLog;
 class SaveQueue;
 class VerifiedIndex;
 class UsageStore;
+class SwapPlan;
 
 enum class Route { Home, Workspace };
 
-enum class Page { Overview, Files, Cleanup, Apps, Background, SaveQueue, Nuke, Reports, DataUsage, Count };
+enum class Page { Overview, Files, Cleanup, Apps, Background, SaveQueue, Nuke, Reports, DataUsage, Swap, Count };
 
 // Targeted deletion from the Cleanup page (duplicates, junk).
 struct DeleteRequest {
@@ -47,6 +48,7 @@ struct AppContext {
     SaveQueue& saveQueue;
     VerifiedIndex& verified;
     UsageStore& usage; // M10: live CPU/RAM + battery per app (Background page fills, Apps / Ask AI read)
+    SwapPlan& swap;    // v1.2: Swap decisions; App deletes verified swaps from the phone after the Undo window
 
     std::shared_ptr<const AdbClient> adb; // null when adb.exe wasn't found
     DeviceSnapshot devices;               // refreshed at the top of every frame
