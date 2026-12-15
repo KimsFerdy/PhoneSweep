@@ -1,6 +1,8 @@
 #pragma once
 #include "screens/IScreen.h"
 
+#include <imgui.h>
+
 #include <cstdint>
 #include <vector>
 
@@ -13,7 +15,11 @@ public:
 
 private:
     void DrawStorage(AppContext& ctx, float w, float h);
-    void DrawQuickActions(AppContext& ctx, float w, float h);
+    void DrawHeader(AppContext& ctx);
+    void DrawStats(AppContext& ctx, float w, float gap);
+    void DrawTiles(AppContext& ctx, float w, float gap);
+    void DrawTrimModal(AppContext& ctx);
+    void DrawFab(AppContext& ctx, ImVec2 winPos, ImVec2 winSize);
     void DrawBiggest(AppContext& ctx, float w, float h);
     void DrawAttention(AppContext& ctx, float w, float h);
 

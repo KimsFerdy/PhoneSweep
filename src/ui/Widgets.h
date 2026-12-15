@@ -37,6 +37,7 @@ void HLine(float alpha = 1.0f); // subtle full-width divider
 void EmptyState(const char* icon, std::string_view title, std::string_view subtitle = {});
 // Radio button with a visible accent dot (the theme's CheckMark colour is for filled checkboxes).
 bool Radio(const char* label, bool active);
+bool Radio(const char* label, int* v, int value); // sets *v = value when clicked
 // Underlined tab strip (Cleanup, Backup). Returns true when the tab changed.
 bool Tabs(int& tab, std::initializer_list<const char*> labels);
 

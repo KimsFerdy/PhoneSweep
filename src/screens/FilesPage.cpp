@@ -473,7 +473,7 @@ void FilesPage::DrawToolbar(AppContext& ctx)
     ImGui::SameLine();
     ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.0f, ImGui::GetContentRegionAvail().x - togglesW));
     auto seg = [&](const char* icon, bool active, const char* tip) {
-        ImGui::PushStyleColor(ImGuiCol_Button, active ? Hex(0x3DD6C6, 0.18f) : PanelRaised);
+        ImGui::PushStyleColor(ImGuiCol_Button, active ? AccentA(0.18f) : PanelRaised);
         ImGui::PushStyleColor(ImGuiCol_Text, active ? Accent : TextDim);
         const bool pressed = ImGui::Button(icon, ImVec2(segW, 0));
         ImGui::PopStyleColor(2);

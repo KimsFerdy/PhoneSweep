@@ -68,6 +68,7 @@ Settings Settings::Load()
         const auto j = nlohmann::json::parse(in);
         Get(j, "autoScan", s.autoScan);
         Get(j, "binaryUnits", s.binaryUnits);
+        Get(j, "lightTheme", s.lightTheme);
         Get(j, "uiScalePercent", s.uiScalePercent);
         Get(j, "includeSdCard", s.includeSdCard);
         Get(j, "minFileSizeKB", s.minFileSizeKB);
@@ -107,6 +108,7 @@ void Settings::Save() const
     const nlohmann::json j = {
         { "autoScan", autoScan },
         { "binaryUnits", binaryUnits },
+        { "lightTheme", lightTheme },
         { "uiScalePercent", uiScalePercent },
         { "includeSdCard", includeSdCard },
         { "minFileSizeKB", minFileSizeKB },

@@ -64,7 +64,7 @@ void Avatar(ImDrawList* dl, ImVec2 p, float size, const AppInfo& a)
     uint32_t h = 2166136261u;
     for (char c : a.package)
         h = (h ^ static_cast<uint8_t>(c)) * 16777619u;
-    static constexpr ImVec4 kColors[] = { CatImages, CatVideos, CatMusic, CatDocs, CatArchives, CatApps };
+    const ImVec4 kColors[] = { CatImages, CatVideos, CatMusic, CatDocs, CatArchives, CatApps };
     const ImVec4 col = a.risk >= 25 ? Danger : kColors[h % std::size(kColors)];
     dl->AddRectFilled(p, ImVec2(p.x + size, p.y + size), U32(col, 0.16f), size * 0.28f);
     Font f(GetFonts().uiStrong, size / Dpi() * 0.45f);
@@ -353,7 +353,7 @@ void AppsPage::DrawToolbar(AppContext& ctx)
             continue;
         ImGui::SameLine(0, S(4));
         const bool active = m_filter == c.f;
-        ImGui::PushStyleColor(ImGuiCol_Button, active ? Hex(0x3DD6C6, 0.18f) : PanelRaised);
+        ImGui::PushStyleColor(ImGuiCol_Button, active ? AccentA(0.18f) : PanelRaised);
         ImGui::PushStyleColor(ImGuiCol_Text, active ? Accent : TextDim);
         if (ImGui::Button(chipText[ci++].c_str())) {
             m_filter = c.f;

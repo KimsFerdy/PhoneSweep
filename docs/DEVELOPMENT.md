@@ -97,6 +97,7 @@ These touch only throwaway files they create, and clean up afterwards. Results g
 | `--fake=none\|unauthorized\|one\|two\|three\|noadb` | Fake device scenario (no phone needed) |
 | `--screenshot=out.png` `--frames=N` `--size=WxH` | Render N frames, save a PNG, exit |
 | `--scale=1.5` | Force UI scale |
+| `--theme=light|dark` | Force the theme for this run (screenshots) |
 | `--workspace[=files\|cleanup\|apps\|background\|queue\|nuke\|reports]` | Jump into the first device's workspace |
 | `--log` | Start with the log panel open |
 | `--backup-root=<dir>` | Use another backup folder for this run only |

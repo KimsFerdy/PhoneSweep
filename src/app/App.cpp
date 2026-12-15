@@ -397,38 +397,48 @@ void App::PumpSwap()
             }
         }
         if (done) {
-            m_swap.OnDeleteResult(released, gone);
+            // Each path belongs to exactly one list; the others ignore it.
+            for (auto& plan : m_swap.All())
+                plan.OnDeleteResult(released, gone);
             if (!gone.empty()) {
                 m_files.RemovePaths(gone);
-                ui::Toast(std::format("Swapped {} photo{} to the PC", gone.size(), gone.size() == 1 ? "" : "s"));
+                ui::Toast(std::format("Swapped {} file{} to the PC", gone.size(), gone.size() == 1 ? "" : "s"));
             }
             if (gone.size() < released.size())
-                ui::Toast(std::format("{} photo{} could not be removed from the phone (the PC copy is safe)", released.size() - gone.size(),
+                ui::Toast(std::format("{} file{} could not be removed from the phone (the PC copy is safe)", released.size() - gone.size(),
                               released.size() - gone.size() == 1 ? "" : "s"),
                     ui::ToastKind::Error);
         }
     }
 
     // 2. A list that belongs to another phone is dropped, never acted on.
-    if (m_swap.Count() > 0 && m_swap.Serial() != m_ctx.activeSerial) {
+    bool foreign = false;
+    for (const auto& plan : m_swap.All())
+        if (plan.Count() > 0 && plan.Serial() != m_ctx.activeSerial)
+            foreign = true;
+    if (foreign) {
         bool running;
         {
             std::lock_guard l(m_swapDelete->mutex);
             running = m_swapDelete->running;
         }
         if (!running)
-            m_swap.Clear();
+            for (auto& plan : m_swap.All())
+                if (plan.Count() > 0 && plan.Serial() != m_ctx.activeSerial)
+                    plan.Clear();
         return;
     }
 
     // 3. Copies: ask the queue. "Done" / "Skipped" mean the PC copy was verified (size + MD5).
     //    A path the queue no longer knows (cleared) or that failed never reaches the delete list.
-    for (const auto& p : m_swap.CopyingPaths()) {
-        const auto st = m_saveQueue.StateOf(p);
-        if (st && (*st == SaveState::Done || *st == SaveState::Skipped))
-            m_swap.OnVerified(p);
-        else if (!st || *st == SaveState::Failed)
-            m_swap.OnFailed(p);
+    for (auto& plan : m_swap.All()) {
+        for (const auto& p : plan.CopyingPaths()) {
+            const auto st = m_saveQueue.StateOf(p);
+            if (st && (*st == SaveState::Done || *st == SaveState::Skipped))
+                plan.OnVerified(p);
+            else if (!st || *st == SaveState::Failed)
+                plan.OnFailed(p);
+        }
     }
 
     // 4. Release what is verified and past its Undo window.
@@ -439,7 +449,11 @@ void App::PumpSwap()
         if (m_swapDelete->running || m_swapDelete->done)
             return;
     }
-    auto due = m_swap.TakeDue(now);
+    std::vector<std::string> due;
+    for (auto& plan : m_swap.All()) {
+        auto d = plan.TakeDue(now);
+        due.insert(due.end(), std::make_move_iterator(d.begin()), std::make_move_iterator(d.end()));
+    }
     if (due.empty())
         return;
     {
@@ -451,9 +465,9 @@ void App::PumpSwap()
     auto adb = m_ctx.adb;
     const std::string serial = m_ctx.activeSerial;
     const auto tmp = Settings::DataDir() / L"tmp";
-    m_jobs.Submit("Removing swapped photos from the phone", JobPriority::Normal, [shared, adb, serial, due, tmp](Job& job, std::stop_token st) {
-        job.SetDetail(std::format("{} photos", due.size()));
-        LogWarn("Swap: deleting {} verified photos from the phone", due.size());
+    m_jobs.Submit("Removing swapped files from the phone", JobPriority::Normal, [shared, adb, serial, due, tmp](Job& job, std::stop_token st) {
+        job.SetDetail(std::format("{} files", due.size()));
+        LogWarn("Swap: deleting {} verified files from the phone", due.size());
         auto removed = DeleteFiles(*adb, serial, due, tmp, st);
         CleanMediaStore(*adb, serial, removed, st);
         std::lock_guard l(shared->mutex);

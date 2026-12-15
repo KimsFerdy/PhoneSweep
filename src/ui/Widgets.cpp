@@ -272,7 +272,7 @@ CardResult EndCard()
     dl->ChannelsSetCurrent(0);
     const bool lift = g_card.clickable && r.hovered;
     if (lift) // soft shadow under a raised card
-        dl->AddRectFilled(r.min + ImVec2(0, S(4)), r.max + ImVec2(0, S(6)), U32Raw(Hex(0x000000), 0.35f), S(RoundPanel + 2));
+        dl->AddRectFilled(r.min + ImVec2(0, S(4)), r.max + ImVec2(0, S(6)), U32Raw(Hex(0x000000), ShadowAlpha()), S(RoundPanel + 2));
     dl->AddRectFilled(r.min, r.max, U32(lift ? PanelHover : PanelRaised), S(RoundPanel));
     dl->AddRect(r.min, r.max, U32(lift ? Accent : Border, lift ? 0.9f : 1.0f), S(RoundPanel), 0, lift ? 1.5f : 1.0f);
     dl->ChannelsMerge();
@@ -573,7 +573,7 @@ std::string Date(int64_t t)
 
 ImVec4 CategoryColor(uint8_t c)
 {
-    static constexpr ImVec4 kColors[] = { CatImages, CatVideos, CatMusic, CatDocs, CatArchives, CatOther };
+    const ImVec4 kColors[] = { CatImages, CatVideos, CatMusic, CatDocs, CatArchives, CatOther };
     return c < std::size(kColors) ? kColors[c] : CatOther;
 }
 
@@ -774,6 +774,14 @@ bool Radio(const char* label, bool active)
     ImGui::PushStyleColor(ImGuiCol_CheckMark, Accent);
     const bool pressed = ImGui::RadioButton(label, active);
     ImGui::PopStyleColor();
+    return pressed;
+}
+
+bool Radio(const char* label, int* v, int value)
+{
+    const bool pressed = Radio(label, *v == value);
+    if (pressed)
+        *v = value;
     return pressed;
 }
 

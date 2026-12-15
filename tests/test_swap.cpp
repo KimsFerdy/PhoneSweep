@@ -175,3 +175,43 @@ TEST_CASE("Deciding past the end is a no-op")
     CHECK_FALSE(p.Swap(0).has_value());
     CHECK(p.Decided() == 1);
 }
+
+TEST_CASE("Each file type copies into its own Swap subfolder")
+{
+    SwapSet set;
+    CHECK(std::string(SwapSet::Subfolder(Category::Images)) == "Swap/Images");
+    CHECK(std::string(SwapSet::Subfolder(Category::Videos)) == "Swap/Videos");
+    CHECK(std::string(SwapSet::Subfolder(Category::Music)) == "Swap/Music");
+    CHECK(std::string(SwapSet::Subfolder(Category::Documents)) == "Swap/Documents");
+    CHECK(std::string(SwapSet::Subfolder(Category::Archives)) == "Swap/Apps");
+    CHECK(std::string(SwapSet::Subfolder(Category::Other)) == "Swap/Other");
+
+    SwapItem v;
+    v.path = "/sdcard/Movies/clip.mp4";
+    v.size = 5;
+    set.For(Category::Videos).SetItems({ v }, "S1");
+    const auto req = set.For(Category::Videos).Swap(0);
+    REQUIRE(req.has_value());
+    CHECK(req->localRel == std::filesystem::path("Swap/Videos/clip.mp4"));
+}
+
+TEST_CASE("SwapSet InSwap sees a swap in any list; lists are independent")
+{
+    SwapSet set;
+    SwapItem a, m;
+    a.path = "/sdcard/Download/app.apk";
+    m.path = "/sdcard/Music/song.mp3";
+    set.For(Category::Archives).SetItems({ a }, "S1");
+    set.For(Category::Music).SetItems({ m }, "S1");
+    CHECK_FALSE(set.InSwap(a.path));
+    set.For(Category::Archives).Swap(0);
+    CHECK(set.InSwap(a.path));
+    CHECK_FALSE(set.InSwap(m.path));
+    CHECK(set.AnyItems());
+
+    // A verified, due apk is released by its own list only.
+    set.For(Category::Archives).OnVerified(a.path);
+    set.For(Category::Music).OnVerified(a.path); // wrong list: ignored
+    CHECK(set.For(Category::Music).TakeDue(100).empty());
+    CHECK(set.For(Category::Archives).TakeDue(100).size() == 1);
+}

@@ -77,7 +77,7 @@ private:
     RestrictionLog m_restrictions{ Settings::DataDir() / L"restrictions.json" };
     VerifiedIndex m_verified;
     UsageStore m_usage;
-    SwapPlan m_swap;
+    SwapSet m_swap;
     JobSystem m_jobs{ 4 }; // declared after what its jobs touch, so it joins first
     SaveQueue m_saveQueue{ m_jobs };
     ThumbCache m_thumbs{ m_platform, m_jobs };

@@ -81,7 +81,7 @@ void LogPanel::Draw(AppContext& ctx)
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(S(10), S(3)));
     for (int i = 0; i < 5; ++i) {
         const bool active = m_filter == i;
-        ImGui::PushStyleColor(ImGuiCol_Button, active ? Hex(0x3DD6C6, 0.18f) : ImVec4(0, 0, 0, 0));
+        ImGui::PushStyleColor(ImGuiCol_Button, active ? AccentA(0.18f) : ImVec4(0, 0, 0, 0));
         ImGui::PushStyleColor(ImGuiCol_Text, active ? Accent : TextDim);
         if (ImGui::Button(kNames[i]))
             m_filter = static_cast<Filter>(i);

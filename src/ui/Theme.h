@@ -12,27 +12,38 @@ constexpr ImVec4 Hex(unsigned rgb, float a = 1.0f)
     return ImVec4(((rgb >> 16) & 0xFF) / 255.0f, ((rgb >> 8) & 0xFF) / 255.0f, (rgb & 0xFF) / 255.0f, a);
 }
 
-inline constexpr ImVec4 Background = Hex(0x0F1115);
-inline constexpr ImVec4 Panel = Hex(0x161A20);
-inline constexpr ImVec4 PanelRaised = Hex(0x1D222A);
-inline constexpr ImVec4 PanelHover = Hex(0x232933);
-inline constexpr ImVec4 Border = Hex(0x2A303A);
-inline constexpr ImVec4 Text = Hex(0xE6E9EF);
-inline constexpr ImVec4 TextDim = Hex(0x8A93A3);
+// Mutable so the theme can switch between light and dark at runtime (see SetLight()).
+// Every name is a plain ImVec4 global; the values live in Theme.cpp.
+extern ImVec4 Background;   // page behind the cards
+extern ImVec4 Panel;        // sidebar, top bar, big surfaces
+extern ImVec4 PanelRaised;  // cards, inputs, secondary buttons
+extern ImVec4 PanelHover;
+extern ImVec4 Border;
+extern ImVec4 Text;
+extern ImVec4 TextDim;
 
-inline constexpr ImVec4 Accent = Hex(0x3DD6C6);
-inline constexpr ImVec4 Info = Hex(0x5AA9FF);
-inline constexpr ImVec4 Success = Hex(0x4CD07D);
-inline constexpr ImVec4 Warning = Hex(0xF2B84B);
-inline constexpr ImVec4 Danger = Hex(0xFF5C5C); // Nuke / delete / uninstall only
+extern ImVec4 Accent;
+extern ImVec4 AccentDeep;   // big action tiles, pressed states
+extern ImVec4 Info;
+extern ImVec4 Success;
+extern ImVec4 Warning;
+extern ImVec4 Danger; // Nuke / delete / uninstall only
 
-inline constexpr ImVec4 CatImages = Hex(0x5AA9FF);
-inline constexpr ImVec4 CatVideos = Hex(0xB07CFF);
-inline constexpr ImVec4 CatMusic = Hex(0xFF8FB1);
-inline constexpr ImVec4 CatDocs = Hex(0xF2B84B);
-inline constexpr ImVec4 CatArchives = Hex(0x4CD07D);
-inline constexpr ImVec4 CatOther = Hex(0x8A93A3);
-inline constexpr ImVec4 CatApps = Hex(0x3DD6C6);
+extern ImVec4 CatImages;
+extern ImVec4 CatVideos;
+extern ImVec4 CatMusic;
+extern ImVec4 CatDocs;
+extern ImVec4 CatArchives;
+extern ImVec4 CatOther;
+extern ImVec4 CatApps;
+
+// Switches every colour above. Call before Apply().
+void SetLight(bool light);
+bool IsLight();
+// The accent colour with a given alpha (soft highlights that must follow the theme).
+inline ImVec4 AccentA(float a) { return ImVec4(Accent.x, Accent.y, Accent.z, a); }
+// Alpha for drop shadows: light themes need much softer ones.
+float ShadowAlpha();
 
 inline ImU32 U32(const ImVec4& c, float alphaMul = 1.0f) { return ImGui::GetColorU32(ImVec4(c.x, c.y, c.z, c.w * alphaMul)); }
 // Same as U32 but ignores style.Alpha (for things drawn during fades that must stay solid).
@@ -46,11 +57,13 @@ inline constexpr float FontSmall = 13.0f;
 inline constexpr float FontH2 = 22.0f;
 inline constexpr float FontH1 = 30.0f;
 
-inline constexpr float RoundPanel = 8.0f;
-inline constexpr float RoundButton = 6.0f;
+inline constexpr float RoundPanel = 14.0f; // soft, card-like corners
+inline constexpr float RoundButton = 9.0f;
 inline constexpr float Pad = 14.0f;
 inline constexpr float PadLarge = 16.0f;
-inline constexpr float SidebarWidth = 200.0f; // spec says ~180; "Background & Startup" needs a bit more
+inline constexpr float SidebarWidth = 84.0f; // slim icon rail (icon + short label)
+inline constexpr float ActivityWidth = 290.0f; // right-hand activity feed
+inline constexpr float ActivityHideBelow = 1280.0f; // window width under which the feed is hidden
 inline constexpr float SidebarCollapsedWidth = 56.0f;
 inline constexpr float SidebarCollapseBelow = 1100.0f;
 inline constexpr float TopBarHeight = 48.0f;

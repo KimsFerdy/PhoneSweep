@@ -22,7 +22,7 @@ class RestrictionLog;
 class SaveQueue;
 class VerifiedIndex;
 class UsageStore;
-class SwapPlan;
+class SwapSet;
 
 enum class Route { Home, Workspace };
 
@@ -48,7 +48,7 @@ struct AppContext {
     SaveQueue& saveQueue;
     VerifiedIndex& verified;
     UsageStore& usage; // M10: live CPU/RAM + battery per app (Background page fills, Apps / Ask AI read)
-    SwapPlan& swap;    // v1.2: Swap decisions; App deletes verified swaps from the phone after the Undo window
+    SwapSet& swap;     // v1.2: Swap decisions, one list per file type; App deletes verified swaps from the phone after the Undo window
 
     std::shared_ptr<const AdbClient> adb; // null when adb.exe wasn't found
     DeviceSnapshot devices;               // refreshed at the top of every frame

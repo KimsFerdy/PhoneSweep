@@ -12,6 +12,7 @@ struct Settings {
     // General
     bool autoScan = true;
     bool binaryUnits = false; // GiB instead of GB
+    bool lightTheme = true;   // v1.2: light teal look (false = the original dark theme)
     int uiScalePercent = 0;   // 0 = auto (monitor DPI), else 100/125/150
 
     // Scan

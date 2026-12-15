@@ -84,7 +84,7 @@ std::optional<SaveRequest> SwapPlan::Swap(double now)
     req.devicePath = it.path;
     req.size = it.size;
     req.mtime = it.mtime;
-    req.localRel = std::filesystem::path(kSubfolder) / m_names[m_cursor];
+    req.localRel = std::filesystem::path(m_subfolder) / m_names[m_cursor];
     req.kind = "file";
 
     m_history.push_back(m_cursor);
@@ -182,6 +182,54 @@ std::vector<std::string> SwapPlan::CopyingPaths() const
 std::string SwapPlan::LocalNameFor(size_t i) const
 {
     return i < m_names.size() ? m_names[i] : std::string();
+}
+
+SwapSet::SwapSet()
+{
+    const size_t n = static_cast<size_t>(Category::Count);
+    m_plans.reserve(n);
+    for (size_t i = 0; i < n; ++i)
+        m_plans.emplace_back(SwapPlan::kDefaultUndoWindow, Subfolder(static_cast<Category>(i)));
+}
+
+const char* SwapSet::Subfolder(Category c)
+{
+    switch (c) {
+    case Category::Images: return "Swap/Images";
+    case Category::Videos: return "Swap/Videos";
+    case Category::Music: return "Swap/Music";
+    case Category::Documents: return "Swap/Documents";
+    case Category::Archives: return "Swap/Apps";
+    default: return "Swap/Other";
+    }
+}
+
+const char* SwapSet::DisplayName(Category c)
+{
+    switch (c) {
+    case Category::Images: return "Photos";
+    case Category::Videos: return "Videos";
+    case Category::Music: return "Music";
+    case Category::Documents: return "Documents";
+    case Category::Archives: return "Apps & archives";
+    default: return "Other files";
+    }
+}
+
+bool SwapSet::InSwap(const std::string& devicePath) const
+{
+    for (const auto& p : m_plans)
+        if (p.InSwap(devicePath))
+            return true;
+    return false;
+}
+
+bool SwapSet::AnyItems() const
+{
+    for (const auto& p : m_plans)
+        if (p.Count() > 0)
+            return true;
+    return false;
 }
 
 } // namespace ps

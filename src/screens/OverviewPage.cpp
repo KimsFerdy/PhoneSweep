@@ -15,22 +15,94 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <ctime>
 #include <format>
 
 namespace ps {
 
 using namespace ps::theme;
 
+namespace {
+
+// Big rounded tile button (dashboard actions). Returns true when clicked.
+bool ActionTile(const char* id, const char* icon, const char* title, const char* sub, const ImVec4& base, float w, float h, bool enabled)
+{
+    const ImVec2 p = ImGui::GetCursorScreenPos();
+    ImGui::PushID(id);
+    ImGui::InvisibleButton("##tile", ImVec2(w, h));
+    ImGui::PopID();
+    const bool hovered = enabled && ImGui::IsItemHovered();
+    const bool held = enabled && ImGui::IsItemActive();
+    const bool clicked = enabled && ImGui::IsItemClicked();
+    if (hovered)
+        ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+
+    ImVec4 fill = base;
+    if (hovered)
+        fill = Mix(base, ImVec4(1, 1, 1, 1), held ? 0.0f : 0.10f);
+    const float a = enabled ? 1.0f : 0.40f;
+    const ImU32 fg = IM_COL32(255, 255, 255, static_cast<int>(255 * a));
+    const ImU32 fgDim = IM_COL32(255, 255, 255, static_cast<int>(200 * a));
+
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const float r = S(RoundPanel) + S(4);
+    // Soft shadow, then body.
+    dl->AddRectFilled(ImVec2(p.x, p.y + S(4)), ImVec2(p.x + w, p.y + h + S(4)), U32(base, 0.18f * a), r);
+    dl->AddRectFilled(p, ImVec2(p.x + w, p.y + h), U32(fill, a), r);
+    // Glossy highlight at the top-right (cheap "gradient").
+    dl->PushClipRect(p, ImVec2(p.x + w, p.y + h), true);
+    dl->AddCircleFilled(ImVec2(p.x + w - S(10), p.y + S(6)), h * 0.75f, IM_COL32(255, 255, 255, static_cast<int>(18 * a)), 48);
+    dl->PopClipRect();
+
+    const float ic = h * 0.46f;
+    const ImVec2 ic0(p.x + S(18), p.y + (h - ic) * 0.5f);
+    dl->AddRectFilled(ic0, ImVec2(ic0.x + ic, ic0.y + ic), IM_COL32(255, 255, 255, static_cast<int>(46 * a)), ic * 0.32f);
+    {
+        Font f(GetFonts().ui, FontBase + 2);
+        const ImVec2 ts = ImGui::CalcTextSize(icon);
+        dl->AddText(ImVec2(ic0.x + (ic - ts.x) * 0.5f, ic0.y + (ic - ts.y) * 0.5f), fg, icon);
+    }
+    const float tx = ic0.x + ic + S(14);
+    dl->PushClipRect(p, ImVec2(p.x + w - S(8), p.y + h), true);
+    {
+        Font f(GetFonts().uiStrong, FontBase + 1);
+        const ImVec2 ts = ImGui::CalcTextSize(title);
+        const bool hasSub = sub && *sub;
+        dl->AddText(ImVec2(tx, p.y + (h - ts.y) * 0.5f - (hasSub ? S(9) : 0)), fg, title);
+    }
+    if (sub && *sub) {
+        Font f(GetFonts().ui, FontSmall);
+        const ImVec2 ts = ImGui::CalcTextSize(sub);
+        dl->AddText(ImVec2(tx, p.y + h * 0.5f + S(4) + (ts.y * 0.0f)), fgDim, sub);
+    }
+    dl->PopClipRect();
+    return clicked;
+}
+
+const char* Greeting()
+{
+    const std::time_t t = std::time(nullptr);
+    std::tm tmv{};
+    localtime_s(&tmv, &t);
+    if (tmv.tm_hour < 12)
+        return "Good morning";
+    if (tmv.tm_hour < 18)
+        return "Good afternoon";
+    return "Good evening";
+}
+
+} // namespace
+
 void OverviewPage::Draw(AppContext& ctx)
 {
+    const ImVec2 winPos = ImGui::GetWindowPos();
+    const ImVec2 winSize = ImGui::GetWindowSize();
     const ImVec2 avail = ImGui::GetContentRegionAvail();
     const float gap = S(16);
     const float leftW = std::floor((avail.x - gap) * 0.6f);
     const float rightW = avail.x - gap - leftW;
     // The storage panel measures its own content each frame; never clip it.
-    const float topH = std::max({ S(290), avail.y * 0.48f, m_storageNeed });
-    // Leave room for the trailing item spacing so the page never needs a scrollbar.
-    const float bottomH = std::max(S(220), avail.y - topH - gap - ImGui::GetStyle().ItemSpacing.y);
+    const float topH = std::max(S(290), m_storageNeed);
 
     // Scan failed with nothing to show: the error card is the dashboard.
     if (ctx.files.Files().empty() && ctx.scan.GetState() == ScanSession::State::Failed) {
@@ -41,13 +113,211 @@ void OverviewPage::Draw(AppContext& ctx)
         return;
     }
 
+    DrawHeader(ctx);
+    DrawStats(ctx, avail.x, gap);
+    ImGui::Dummy(ImVec2(0, gap - ImGui::GetStyle().ItemSpacing.y));
+    DrawTiles(ctx, avail.x, gap);
+    ImGui::Dummy(ImVec2(0, gap - ImGui::GetStyle().ItemSpacing.y));
     DrawStorage(ctx, leftW, topH);
     ImGui::SameLine(0, gap);
-    DrawQuickActions(ctx, rightW, topH);
+    DrawAttention(ctx, rightW, topH);
     ImGui::Dummy(ImVec2(0, gap - ImGui::GetStyle().ItemSpacing.y));
-    DrawBiggest(ctx, leftW, bottomH);
+    DrawBiggest(ctx, avail.x, std::max(S(260), avail.y * 0.45f));
+    ImGui::Dummy(ImVec2(0, S(70))); // room so the floating button never covers the last row
+
+    DrawTrimModal(ctx);
+    DrawFab(ctx, winPos, winSize);
+}
+
+void OverviewPage::DrawHeader(AppContext& ctx)
+{
+    {
+        Font f(GetFonts().uiStrong, FontBase + 9);
+        ImGui::TextUnformatted(Greeting());
+    }
+    const std::string& name = ctx.activeInfo.displayName;
+    ui::DimText(name.empty() ? std::string("Here is what is on your phone.") : std::format("Here is what is on your {}.", name));
+    ImGui::Dummy(ImVec2(0, S(10)));
+}
+
+void OverviewPage::DrawStats(AppContext& ctx, float w, float gap)
+{
+    const FileStore& store = ctx.files;
+    const auto& st = ctx.activeInfo.storage;
+    const Totals& kept = store.Kept();
+
+    struct Stat {
+        const char* icon;
+        const char* label;
+        std::string value;
+        std::string sub;
+        ImVec4 color;
+    };
+    std::vector<Stat> stats;
+    if (st && st.value().total) {
+        stats.push_back({ ICON_HARD_DRIVE, "Storage used", ui::Bytes(st->used),
+            std::format("{:.0f}% of {}", st->UsedFraction() * 100.0, ui::Bytes(st->total)), Accent });
+        stats.push_back({ ICON_GAUGE, "Free space", ui::Bytes(st->free),
+            st->UsedFraction() > 0.9 ? "Running low" : "Plenty of room", st->UsedFraction() > 0.9 ? Danger : Success });
+    } else {
+        stats.push_back({ ICON_HARD_DRIVE, "Scanned size", ui::Bytes(store.All().bytes), "from the last scan", Accent });
+        stats.push_back({ ICON_GAUGE, "Free space", "-", "unknown", TextDim });
+    }
+    stats.push_back({ ICON_FILES, "Files found", ui::Count(store.All().count),
+        store.Protected().count ? std::format("{} left alone", ui::Count(store.Protected().count)) : std::string("in this scan"), Info });
+    stats.push_back({ ICON_FLOPPY, "Marked to keep", ui::Count(kept.count),
+        kept.count ? ui::Bytes(kept.bytes) : std::string("nothing marked yet"), Warning });
+
+    const int n = static_cast<int>(stats.size());
+    const float cw = std::floor((w - gap * (n - 1)) / static_cast<float>(n));
+    const float ch = S(96);
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    for (int i = 0; i < n; ++i) {
+        if (i)
+            ImGui::SameLine(0, gap);
+        const ImVec2 p = ImGui::GetCursorScreenPos();
+        ImGui::Dummy(ImVec2(cw, ch));
+        const Stat& s = stats[static_cast<size_t>(i)];
+        dl->AddRectFilled(p, ImVec2(p.x + cw, p.y + ch), U32(Panel), S(RoundPanel));
+        dl->AddRect(p, ImVec2(p.x + cw, p.y + ch), U32(Border), S(RoundPanel));
+        {
+            Font f(GetFonts().ui, FontSmall);
+            dl->AddText(ImVec2(p.x + S(16), p.y + S(14)), U32(TextDim), s.label);
+        }
+        {
+            Font f(GetFonts().uiStrong, FontBase + 10);
+            dl->AddText(ImVec2(p.x + S(16), p.y + S(32)), U32(Text), s.value.c_str());
+        }
+        {
+            Font f(GetFonts().ui, FontSmall);
+            dl->AddText(ImVec2(p.x + S(16), p.y + ch - S(24)), U32(s.color), s.sub.c_str());
+        }
+        const float ic = S(34);
+        const ImVec2 i0(p.x + cw - ic - S(14), p.y + S(14));
+        dl->AddRectFilled(i0, ImVec2(i0.x + ic, i0.y + ic), U32(s.color, 0.14f), S(10));
+        const ImVec2 ts = ImGui::CalcTextSize(s.icon);
+        dl->AddText(ImVec2(i0.x + (ic - ts.x) * 0.5f, i0.y + (ic - ts.y) * 0.5f), U32(s.color), s.icon);
+    }
+}
+
+void OverviewPage::DrawTiles(AppContext& ctx, float w, float gap)
+{
+    const bool connected = ctx.ActiveConnected();
+    const bool scanning = ctx.scan.Running();
+    const bool haveFiles = !ctx.files.Files().empty();
+    const Totals& kept = ctx.files.Kept();
+    const bool light = IsLight();
+    const ImVec4 base = light ? Accent : Mix(Accent, Background, 0.45f);
+    const ImVec4 deep = light ? AccentDeep : Mix(Accent, Background, 0.65f);
+
+    const float tw = std::floor((w - gap * 3) / 4.0f);
+    const float th = S(88);
+
+    if (scanning) {
+        if (ActionTile("rescan", ICON_XMARK, "Cancel scan", "Stop scanning", base, tw, th, true))
+            ctx.scan.Cancel();
+    } else if (ActionTile("rescan", ICON_ROTATE, "Rescan", "Refresh files and apps", base, tw, th, connected)) {
+        ctx.requestScan = true;
+        ctx.requestAppScan = true;
+    }
     ImGui::SameLine(0, gap);
-    DrawAttention(ctx, rightW, bottomH);
+    if (ActionTile("dupes", ICON_FILES, "Find duplicates", "Junk and repeated files", base, tw, th, haveFiles))
+        ctx.page = Page::Cleanup;
+    ImGui::SameLine(0, gap);
+    {
+        const std::string sub = kept.count ? std::format("{} \xC2\xB7 {}", ui::Count(kept.count), ui::Bytes(kept.bytes)) : std::string("Mark files to keep first");
+        if (ActionTile("save", ICON_FLOPPY, "Save everything", sub.c_str(), deep, tw, th, kept.count > 0 && connected)) {
+            ctx.requestSaveKept = true;
+            ctx.page = Page::SaveQueue;
+        }
+        ImGui::SetItemTooltip("Saves every file marked KEEP that isn't verified on the PC yet.");
+    }
+    ImGui::SameLine(0, gap);
+    if (ActionTile("export", ICON_FILE_EXPORT, "Export report", "applist, scan report, log", base, tw, th,
+            haveFiles || !ctx.apps.Apps().empty()))
+        ctx.requestExport = Export_All;
+}
+
+void OverviewPage::DrawTrimModal(AppContext& ctx)
+{
+    if (m_confirmTrim) {
+        ImGui::OpenPopup("Clear app caches?");
+        m_confirmTrim = false;
+    }
+    ImGui::SetNextWindowSize(ImVec2(S(440), 0));
+    if (ImGui::BeginPopupModal("Clear app caches?", nullptr, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove)) {
+        ImGui::TextWrapped("Android will drop every app's cached data to free space. Apps rebuild caches as needed; "
+                           "your photos, messages and settings are not touched.");
+        ImGui::Dummy(ImVec2(0, S(8)));
+        if (ui::PrimaryButton(ICON_BROOM "  Clear caches")) {
+            ctx.requestTrimCaches = true;
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::SameLine();
+        if (ui::SecondaryButton("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape))
+            ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+    }
+}
+
+void OverviewPage::DrawFab(AppContext& ctx, ImVec2 winPos, ImVec2 winSize)
+{
+    const float d = S(54);
+    const ImVec2 pos(winPos.x + winSize.x - d - S(28), winPos.y + winSize.y - d - S(24));
+    ImGui::SetNextWindowPos(pos);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
+    ImGui::Begin("##fab", nullptr,
+        ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBackground
+            | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoScrollbar);
+    ImGui::PopStyleVar(2);
+
+    const ImVec2 p = ImGui::GetCursorScreenPos();
+    ImGui::InvisibleButton("##fabbtn", ImVec2(d, d));
+    const bool hovered = ImGui::IsItemHovered();
+    if (hovered)
+        ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+    if (ImGui::IsItemClicked())
+        ImGui::OpenPopup("##fabmenu");
+    const bool open = ImGui::IsPopupOpen("##fabmenu");
+
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const ImVec2 c(p.x + d * 0.5f, p.y + d * 0.5f);
+    const ImVec4 col = IsLight() ? AccentDeep : Accent;
+    dl->AddCircleFilled(ImVec2(c.x, c.y + S(4)), d * 0.5f, U32(col, 0.25f), 40);
+    dl->AddCircleFilled(c, d * 0.5f, U32(hovered ? Mix(col, ImVec4(1, 1, 1, 1), 0.10f) : col), 40);
+    // Plus drawn as two bars; rotates to an X while the menu is open.
+    const float arm = S(9);
+    const ImU32 white = IsLight() ? IM_COL32(255, 255, 255, 255) : U32(Background);
+    if (open) {
+        dl->AddLine(ImVec2(c.x - arm * 0.75f, c.y - arm * 0.75f), ImVec2(c.x + arm * 0.75f, c.y + arm * 0.75f), white, S(2.5f));
+        dl->AddLine(ImVec2(c.x - arm * 0.75f, c.y + arm * 0.75f), ImVec2(c.x + arm * 0.75f, c.y - arm * 0.75f), white, S(2.5f));
+    } else {
+        dl->AddLine(ImVec2(c.x - arm, c.y), ImVec2(c.x + arm, c.y), white, S(2.5f));
+        dl->AddLine(ImVec2(c.x, c.y - arm), ImVec2(c.x, c.y + arm), white, S(2.5f));
+    }
+
+    ImGui::SetNextWindowPos(ImVec2(p.x + d, p.y - S(10)), ImGuiCond_Always, ImVec2(1.0f, 1.0f));
+    if (ImGui::BeginPopup("##fabmenu")) {
+        const bool connected = ctx.ActiveConnected();
+        const bool haveFiles = !ctx.files.Files().empty();
+        if (ImGui::MenuItem(ICON_ROTATE "  Rescan", nullptr, false, connected && !ctx.scan.Running())) {
+            ctx.requestScan = true;
+            ctx.requestAppScan = true;
+        }
+        if (ImGui::MenuItem(ICON_FILES "  Find duplicates & junk", nullptr, false, haveFiles))
+            ctx.page = Page::Cleanup;
+        if (ImGui::MenuItem(ICON_FLOPPY "  Save everything important", nullptr, false, ctx.files.Kept().count > 0 && connected)) {
+            ctx.requestSaveKept = true;
+            ctx.page = Page::SaveQueue;
+        }
+        if (ImGui::MenuItem(ICON_BROOM "  Clear all app caches", nullptr, false, connected))
+            m_confirmTrim = true;
+        if (ImGui::MenuItem(ICON_FILE_EXPORT "  Export report", nullptr, false, haveFiles || !ctx.apps.Apps().empty()))
+            ctx.requestExport = Export_All;
+        ImGui::EndPopup();
+    }
+    ImGui::End();
 }
 
 void OverviewPage::DrawStorage(AppContext& ctx, float w, float h)
@@ -135,73 +405,6 @@ void OverviewPage::DrawStorage(AppContext& ctx, float w, float h)
     }
     ImGui::EndGroup();
     m_storageNeed = ImGui::GetCursorPosY() + S(14); // content height incl. padding, used next frame
-    ui::EndPanel();
-}
-
-void OverviewPage::DrawQuickActions(AppContext& ctx, float w, float h)
-{
-    ui::BeginPanel("##actions", ICON_BOLT "  Quick actions", ImVec2(w, h));
-    const float bw = ImGui::GetContentRegionAvail().x;
-    const bool connected = ctx.ActiveConnected();
-    const bool scanning = ctx.scan.Running();
-
-    ImGui::PushStyleVar(ImGuiStyleVar_ButtonTextAlign, ImVec2(0.0f, 0.5f));
-    if (scanning) {
-        if (ui::SecondaryButton(ICON_XMARK "  Cancel scan", ImVec2(bw, 0)))
-            ctx.scan.Cancel();
-    } else if (ui::SecondaryButton(ICON_ROTATE "  Rescan", ImVec2(bw, 0), connected)) {
-        ctx.requestScan = true;
-        ctx.requestAppScan = true;
-    }
-    ImGui::Dummy(ImVec2(0, S(2)));
-
-    if (ui::SecondaryButton(ICON_BROOM "  Clear all app caches", ImVec2(bw, 0), connected))
-        m_confirmTrim = true;
-    {
-        Font f(GetFonts().ui, FontSmall);
-        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + S(4));
-        ui::DimText("Asks Android to drop cached data (pm trim-caches). No personal files.");
-    }
-    ImGui::Dummy(ImVec2(0, S(2)));
-    if (ui::SecondaryButton(ICON_FILES "  Find duplicates & junk", ImVec2(bw, 0), !ctx.files.Files().empty()))
-        ctx.page = Page::Cleanup;
-    ImGui::Dummy(ImVec2(0, S(2)));
-    if (ui::SecondaryButton(ICON_FILE_EXPORT "  Export report", ImVec2(bw, 0), !ctx.files.Files().empty() || !ctx.apps.Apps().empty()))
-        ctx.requestExport = Export_All;
-    ImGui::SetItemTooltip("Writes applist.txt + scan_report.md + the session log to the reports folder.");
-    ImGui::Dummy(ImVec2(0, S(2)));
-    {
-        const Totals& kept = ctx.files.Kept();
-        const std::string label = kept.count ? std::format(ICON_FLOPPY "  Save everything important ({} \xC2\xB7 {})", ui::Count(kept.count), ui::Bytes(kept.bytes))
-                                             : std::string(ICON_FLOPPY "  Save everything important\xE2\x80\xA6");
-        if (ui::SecondaryButton(label.c_str(), ImVec2(bw, 0), kept.count > 0 && connected)) {
-            ctx.requestSaveKept = true;
-            ctx.page = Page::SaveQueue;
-        }
-        ImGui::SetItemTooltip(kept.count ? "Saves every file marked KEEP that isn't verified on the PC yet."
-                                         : "Mark files as KEEP in Files first (select them, then \"Mark as keep\").");
-    }
-    ImGui::PopStyleVar();
-
-    // Confirmation for cache clearing.
-    if (m_confirmTrim) {
-        ImGui::OpenPopup("Clear app caches?");
-        m_confirmTrim = false;
-    }
-    ImGui::SetNextWindowSize(ImVec2(S(440), 0));
-    if (ImGui::BeginPopupModal("Clear app caches?", nullptr, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove)) {
-        ImGui::TextWrapped("Android will drop every app's cached data to free space. Apps rebuild caches as needed; "
-                           "your photos, messages and settings are not touched.");
-        ImGui::Dummy(ImVec2(0, S(8)));
-        if (ui::PrimaryButton(ICON_BROOM "  Clear caches")) {
-            ctx.requestTrimCaches = true;
-            ImGui::CloseCurrentPopup();
-        }
-        ImGui::SameLine();
-        if (ui::SecondaryButton("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape))
-            ImGui::CloseCurrentPopup();
-        ImGui::EndPopup();
-    }
     ui::EndPanel();
 }
 

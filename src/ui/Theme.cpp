@@ -13,9 +13,69 @@
 
 namespace ps::theme {
 
+ImVec4 Background, Panel, PanelRaised, PanelHover, Border, Text, TextDim;
+ImVec4 Accent, AccentDeep, Info, Success, Warning, Danger;
+ImVec4 CatImages, CatVideos, CatMusic, CatDocs, CatArchives, CatOther, CatApps;
+
 namespace {
 Fonts g_fonts;
 float g_scale = 1.0f;
+bool g_light = false;
+} // namespace
+
+void SetLight(bool light)
+{
+    g_light = light;
+    if (light) { // soft teal-and-white, cards float on a barely tinted page
+        Background = Hex(0xF3F8F8);
+        Panel = Hex(0xFFFFFF);
+        PanelRaised = Hex(0xFFFFFF);
+        PanelHover = Hex(0xE6F1F1);
+        Border = Hex(0xDDE9E9);
+        Text = Hex(0x10213F);
+        TextDim = Hex(0x75869C);
+        Accent = Hex(0x2A9A9D);
+        AccentDeep = Hex(0x0E7C7B);
+        Info = Hex(0x3B7DDD);
+        Success = Hex(0x23A862);
+        Warning = Hex(0xD9961F);
+        Danger = Hex(0xE5484D);
+        CatImages = Hex(0x3B7DDD);
+        CatVideos = Hex(0x8B5CF6);
+        CatMusic = Hex(0xE8588A);
+        CatDocs = Hex(0xD9961F);
+        CatArchives = Hex(0x23A862);
+        CatOther = Hex(0x75869C);
+        CatApps = Hex(0x2A9A9D);
+    } else {
+        Background = Hex(0x0F1115);
+        Panel = Hex(0x161A20);
+        PanelRaised = Hex(0x1D222A);
+        PanelHover = Hex(0x232933);
+        Border = Hex(0x2A303A);
+        Text = Hex(0xE6E9EF);
+        TextDim = Hex(0x8A93A3);
+        Accent = Hex(0x3DD6C6);
+        AccentDeep = Hex(0x1FA99B);
+        Info = Hex(0x5AA9FF);
+        Success = Hex(0x4CD07D);
+        Warning = Hex(0xF2B84B);
+        Danger = Hex(0xFF5C5C);
+        CatImages = Hex(0x5AA9FF);
+        CatVideos = Hex(0xB07CFF);
+        CatMusic = Hex(0xFF8FB1);
+        CatDocs = Hex(0xF2B84B);
+        CatArchives = Hex(0x4CD07D);
+        CatOther = Hex(0x8A93A3);
+        CatApps = Hex(0x3DD6C6);
+    }
+}
+
+bool IsLight() { return g_light; }
+float ShadowAlpha() { return g_light ? 0.10f : 0.35f; }
+
+namespace {
+struct InitPalette { InitPalette() { SetLight(false); } } g_initPalette;
 } // namespace
 
 ImVec4 Mix(const ImVec4& a, const ImVec4& b, float t)
@@ -92,7 +152,10 @@ void Apply(float scale)
     g_scale = scale;
 
     ImGuiStyle style; // start from defaults so repeated Apply() calls don't compound scaling
-    ImGui::StyleColorsDark(&style);
+    if (g_light)
+        ImGui::StyleColorsLight(&style);
+    else
+        ImGui::StyleColorsDark(&style);
 
     style.WindowPadding = ImVec2(Pad, Pad);
     style.FramePadding = ImVec2(10.0f, 6.0f);
@@ -114,7 +177,7 @@ void Apply(float scale)
     style.WindowBorderSize = 1.0f;
     style.ChildBorderSize = 1.0f;
     style.PopupBorderSize = 1.0f;
-    style.FrameBorderSize = 0.0f;
+    style.FrameBorderSize = g_light ? 1.0f : 0.0f;
     style.TabBorderSize = 0.0f;
     style.SeparatorTextBorderSize = 1.0f;
     style.WindowMenuButtonPosition = ImGuiDir_None;
@@ -133,7 +196,7 @@ void Apply(float scale)
     c[ImGuiCol_BorderShadow] = ImVec4(0, 0, 0, 0);
     c[ImGuiCol_FrameBg] = PanelRaised;
     c[ImGuiCol_FrameBgHovered] = PanelHover;
-    c[ImGuiCol_FrameBgActive] = Mix(PanelHover, Accent, 0.15f);
+    c[ImGuiCol_FrameBgActive] = Mix(PanelHover, Accent, g_light ? 0.12f : 0.15f);
     c[ImGuiCol_TitleBg] = Panel;
     c[ImGuiCol_TitleBgActive] = Panel;
     c[ImGuiCol_TitleBgCollapsed] = Panel;
@@ -142,7 +205,7 @@ void Apply(float scale)
     c[ImGuiCol_ScrollbarGrab] = Border;
     c[ImGuiCol_ScrollbarGrabHovered] = Mix(Border, TextDim, 0.4f);
     c[ImGuiCol_ScrollbarGrabActive] = TextDim;
-    c[ImGuiCol_CheckMark] = Background;
+    c[ImGuiCol_CheckMark] = g_light ? Hex(0xFFFFFF) : Background;
     c[ImGuiCol_CheckboxSelectedBg] = Accent; // filled teal box with a dark tick
     c[ImGuiCol_InputTextCursor] = Accent;
     c[ImGuiCol_TextLink] = Info;
@@ -151,14 +214,14 @@ void Apply(float scale)
     c[ImGuiCol_Button] = PanelRaised;
     c[ImGuiCol_ButtonHovered] = PanelHover;
     c[ImGuiCol_ButtonActive] = Mix(PanelHover, Accent, 0.2f);
-    c[ImGuiCol_Header] = Hex(0x3DD6C6, 0.14f);
-    c[ImGuiCol_HeaderHovered] = Hex(0x3DD6C6, 0.10f);
-    c[ImGuiCol_HeaderActive] = Hex(0x3DD6C6, 0.20f);
+    c[ImGuiCol_Header] = AccentA(0.14f);
+    c[ImGuiCol_HeaderHovered] = AccentA(0.10f);
+    c[ImGuiCol_HeaderActive] = AccentA(0.20f);
     c[ImGuiCol_Separator] = Border;
     c[ImGuiCol_SeparatorHovered] = Accent;
     c[ImGuiCol_SeparatorActive] = Accent;
     c[ImGuiCol_ResizeGrip] = ImVec4(0, 0, 0, 0);
-    c[ImGuiCol_ResizeGripHovered] = Hex(0x3DD6C6, 0.4f);
+    c[ImGuiCol_ResizeGripHovered] = AccentA(0.4f);
     c[ImGuiCol_ResizeGripActive] = Accent;
     c[ImGuiCol_Tab] = Panel;
     c[ImGuiCol_TabHovered] = PanelHover;
@@ -167,17 +230,17 @@ void Apply(float scale)
     c[ImGuiCol_TabDimmed] = Panel;
     c[ImGuiCol_TabDimmedSelected] = PanelRaised;
     c[ImGuiCol_TabDimmedSelectedOverline] = Border;
-    c[ImGuiCol_DockingPreview] = Hex(0x3DD6C6, 0.35f);
+    c[ImGuiCol_DockingPreview] = AccentA(0.35f);
     c[ImGuiCol_DockingEmptyBg] = Background;
     c[ImGuiCol_PlotHistogram] = Accent;
-    c[ImGuiCol_TableHeaderBg] = Panel;
+    c[ImGuiCol_TableHeaderBg] = g_light ? Mix(Panel, Accent, 0.06f) : Panel;
     c[ImGuiCol_TableBorderStrong] = Border;
-    c[ImGuiCol_TableBorderLight] = Hex(0x2A303A, 0.6f);
-    c[ImGuiCol_TableRowBg] = ImVec4(0, 0, 0, 0);
-    c[ImGuiCol_TableRowBgAlt] = Hex(0xFFFFFF, 0.015f);
-    c[ImGuiCol_TextSelectedBg] = Hex(0x3DD6C6, 0.30f);
+    c[ImGuiCol_TableBorderLight] = ImVec4(Border.x, Border.y, Border.z, 0.6f);
+    c[ImGuiCol_TableRowBg] = Panel; // tables read as white cards on the pale page
+    c[ImGuiCol_TableRowBgAlt] = g_light ? Mix(Panel, Accent, 0.035f) : Mix(Panel, Text, 0.02f);
+    c[ImGuiCol_TextSelectedBg] = AccentA(0.30f);
     c[ImGuiCol_NavCursor] = Accent;
-    c[ImGuiCol_ModalWindowDimBg] = Hex(0x000000, 0.55f);
+    c[ImGuiCol_ModalWindowDimBg] = g_light ? Hex(0x10213F, 0.35f) : Hex(0x000000, 0.55f);
 
     ImGui::GetStyle() = style;
 }

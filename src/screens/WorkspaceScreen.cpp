@@ -53,7 +53,7 @@ constexpr NavItem kNav[] = {
     { Page::SaveQueue, ICON_DOWNLOAD, "Backup", "Backup", "Save to the PC, verified before anything is deleted." },
     { Page::Nuke, ICON_FIRE, "Nuke", "Nuke", "Free the phone in one go. Only verified saves are deleted." },
     { Page::Reports, ICON_FILE_EXPORT, "Reports", "Reports", "Export lists and reports to share with an AI assistant." },
-    { Page::Swap, ICON_ROTATE, "Swap", "Swap", "Flip through photos: left keeps it on the phone, right moves it to the PC." },
+    { Page::Swap, ICON_ROTATE, "Swap", "Swap", "Flip through photos, videos, music, documents and apps: left keeps it on the phone, right moves it to the PC." },
 };
 
 // Stand-in for screens that arrive in later milestones.

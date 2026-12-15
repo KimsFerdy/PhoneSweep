@@ -5,6 +5,9 @@
 
 #include <array>
 #include <memory>
+#include <vector>
+
+#include "util/Log.h"
 
 namespace ps {
 
@@ -21,11 +24,15 @@ private:
     void DrawScanStrip(AppContext& ctx);
     void DrawSidebar(AppContext& ctx, float height);
     void DrawDockArea(AppContext& ctx, float width, float height);
+    void DrawActivity(AppContext& ctx, float height);
     void DrawStatusBar(AppContext& ctx);
     void DrawPage(AppContext& ctx);
     void BuildDockLayout(unsigned dockId, float width, float height);
 
     LogPanel m_log;
+    // Activity feed: user-facing log lines (no raw adb commands), newest last.
+    std::vector<LogEntry> m_activity;
+    uint64_t m_activityNext = 0;
     bool m_layoutBuilt = false;
     bool m_logWasShown = false;
     std::array<std::unique_ptr<IScreen>, static_cast<size_t>(Page::Count)> m_pages;

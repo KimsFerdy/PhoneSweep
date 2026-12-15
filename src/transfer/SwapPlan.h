@@ -1,4 +1,5 @@
 #pragma once
+#include "scan/FileModel.h"
 #include "transfer/Puller.h"
 
 #include <cstdint>
@@ -38,9 +39,13 @@ struct SwapItem {
 class SwapPlan {
 public:
     static constexpr double kDefaultUndoWindow = 10.0; // seconds
-    static constexpr const char* kSubfolder = "Swap/Images";
 
-    explicit SwapPlan(double undoWindowSeconds = kDefaultUndoWindow) : m_window(undoWindowSeconds) {}
+    // subfolder = where the PC copies land, relative to the device's backup folder (e.g. "Swap/Images").
+    explicit SwapPlan(double undoWindowSeconds = kDefaultUndoWindow, std::string subfolder = "Swap/Images")
+        : m_window(undoWindowSeconds), m_subfolder(std::move(subfolder))
+    {
+    }
+    const std::string& Subfolder() const { return m_subfolder; }
 
     // Replaces the list. Cursor goes to the first item. serial = the phone this list belongs to:
     // deletes are only ever sent to that phone.
@@ -58,7 +63,7 @@ public:
 
     // Decide the photo on screen. No-ops once Finished().
     void Keep(double now);
-    // Returns the request to enqueue on the SaveQueue (localRel = Swap/Images/<name>), or nullopt if Finished().
+    // Returns the request to enqueue on the SaveQueue (localRel = <subfolder>/<name>), or nullopt if Finished().
     std::optional<SaveRequest> Swap(double now);
 
     // Undo the most recent decision. Only possible before the delete was released.
@@ -91,12 +96,35 @@ private:
     SwapItem* Find(const std::string& devicePath);
 
     double m_window;
+    std::string m_subfolder;
     std::string m_serial;
     std::vector<SwapItem> m_items;
     std::unordered_map<std::string, size_t> m_index;
     std::vector<std::string> m_names; // unique local file name per item
     std::vector<size_t> m_history;    // decided items, oldest first
     size_t m_cursor = 0;
+};
+
+// One SwapPlan per file type (photos, videos, music, ...), each with its own PC subfolder. The type lists
+// are independent: a phone path belongs to exactly one category, so a path is never in two plans.
+class SwapSet {
+public:
+    SwapSet();
+    SwapPlan& For(Category c) { return m_plans[static_cast<size_t>(c)]; }
+    const SwapPlan& For(Category c) const { return m_plans[static_cast<size_t>(c)]; }
+    std::vector<SwapPlan>& All() { return m_plans; }
+    const std::vector<SwapPlan>& All() const { return m_plans; }
+
+    static const char* Subfolder(Category c);  // "Swap/Videos", ...
+    static const char* DisplayName(Category c); // "Photos", "Videos", "APKs & archives", ...
+
+    // True once Swap was chosen for this path in any list (move mode must leave those to the Undo window).
+    bool InSwap(const std::string& devicePath) const;
+    // Any list that has not been dropped yet.
+    bool AnyItems() const;
+
+private:
+    std::vector<SwapPlan> m_plans;
 };
 
 } // namespace ps

@@ -10,6 +10,11 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/KimsFerdy/PhoneSweep/releases"><img src="https://img.shields.io/github/downloads/KimsFerdy/PhoneSweep/total?label=downloads&color=2a9a9d" alt="Total downloads"></a>
+  <a href="https://github.com/KimsFerdy/PhoneSweep/releases/latest"><img src="https://img.shields.io/github/v/release/KimsFerdy/PhoneSweep?color=2a9a9d" alt="Latest release"></a>
+</p>
+
+<p align="center">
   <a href="https://github.com/KimsFerdy/PhoneSweep/releases/latest"><b>Download for Windows</b></a> ·
   <a href="https://github.com/KimsFerdy/PhoneSweep/issues">Report a problem</a> ·
   <a href="docs/DEVELOPMENT.md">For developers</a>
