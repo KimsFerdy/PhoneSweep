@@ -32,12 +32,17 @@ private:
     void DoKeep(AppContext& ctx, SwapPlan& plan);
     void DoSwap(AppContext& ctx, SwapPlan& plan);
     void DoUndo(SwapPlan& plan);
+    void DoDelete(SwapPlan& plan);
     void DrawStatus(AppContext& ctx);
     void DrawTabs(AppContext& ctx);
 
     PreviewKit m_kit;
     std::array<Slot, static_cast<size_t>(Category::Count)> m_slots;
     int m_tab = 0; // the file type shown; same order as Category
+    // Direct delete needs two confirmations: the first press arms it for the file on screen, the second deletes.
+    // Down, a decision, or a different file on screen disarms it.
+    bool m_armed = false;
+    std::string m_armedPath;
 };
 
 } // namespace ps

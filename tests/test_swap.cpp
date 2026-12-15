@@ -215,3 +215,41 @@ TEST_CASE("SwapSet InSwap sees a swap in any list; lists are independent")
     CHECK(set.For(Category::Music).TakeDue(100).empty());
     CHECK(set.For(Category::Archives).TakeDue(100).size() == 1);
 }
+
+TEST_CASE("Direct delete queues no copy and waits out the Undo window")
+{
+    auto p = MakePlan({ "/a.jpg", "/b.jpg" }, 10.0);
+    p.Delete(5.0);
+    CHECK(p.Item(0).state == SwapState::Trashing);
+    CHECK(p.IsDeleteOnly("/a.jpg"));
+    CHECK(p.InSwap("/a.jpg")); // move mode must leave it to the Undo window
+    CHECK(p.CopyingPaths().empty());
+    CHECK(p.Cursor() == 1);
+    CHECK(p.TakeDue(14.9).empty());
+    const auto due = p.TakeDue(15.0);
+    REQUIRE(due.size() == 1);
+    CHECK(due[0] == "/a.jpg");
+    CHECK(p.Item(0).state == SwapState::Released);
+    p.OnDeleteResult(due, { "/a.jpg" });
+    CHECK(p.Item(0).state == SwapState::Deleted);
+}
+
+TEST_CASE("Undo cancels a direct delete before it is released")
+{
+    auto p = MakePlan({ "/a.jpg" });
+    p.Delete(0);
+    REQUIRE(p.Undo().has_value());
+    CHECK(p.Item(0).state == SwapState::Pending);
+    CHECK_FALSE(p.IsDeleteOnly("/a.jpg"));
+    CHECK(p.TakeDue(1000).empty());
+}
+
+TEST_CASE("A verification event cannot turn a direct delete into a swap, and Delete past the end is a no-op")
+{
+    auto p = MakePlan({ "/a.jpg" });
+    p.Delete(0);
+    p.OnVerified("/a.jpg"); // ignored: not Copying
+    CHECK(p.Item(0).state == SwapState::Trashing);
+    p.Delete(0);
+    CHECK(p.Decided() == 1);
+}

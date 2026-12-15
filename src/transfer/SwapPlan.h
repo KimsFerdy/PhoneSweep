@@ -23,6 +23,7 @@ enum class SwapState : uint8_t {
     Released, // handed out for deletion from the phone
     Deleted,  // gone from the phone
     Failed,   // copy failed, or the phone delete did not happen; the phone file is untouched or still there
+    Trashing, // direct delete chosen (no PC copy), waiting out the Undo window
 };
 
 struct SwapItem {
@@ -33,7 +34,8 @@ struct SwapItem {
     double decidedAt = 0;
     bool verified = false; // copy verified (may arrive before the Undo window ends)
     bool released = false; // handed out for deletion; from here Undo is no longer possible
-    bool swapped = false;  // Swap was chosen at least once (even if undone): the Swap flow owns this file's delete
+    bool swapped = false;  // Swap or Delete was chosen at least once (even if undone): the Swap flow owns this file's delete
+    bool deleteOnly = false; // the current choice is a direct delete (no PC copy)
 };
 
 class SwapPlan {
@@ -65,6 +67,11 @@ public:
     void Keep(double now);
     // Returns the request to enqueue on the SaveQueue (localRel = <subfolder>/<name>), or nullopt if Finished().
     std::optional<SaveRequest> Swap(double now);
+
+    // Direct delete of the photo on screen: no PC copy. The page asks for a double confirmation first;
+    // the file still waits out the Undo window before it leaves the phone. No-op once Finished().
+    void Delete(double now);
+    bool IsDeleteOnly(const std::string& devicePath) const;
 
     // Undo the most recent decision. Only possible before the delete was released.
     // Returns the phone path that was undone (the caller can cancel UI state), or nullopt if there is nothing to undo.
@@ -120,6 +127,7 @@ public:
 
     // True once Swap was chosen for this path in any list (move mode must leave those to the Undo window).
     bool InSwap(const std::string& devicePath) const;
+    bool IsDeleteOnly(const std::string& devicePath) const;
     // Any list that has not been dropped yet.
     bool AnyItems() const;
 

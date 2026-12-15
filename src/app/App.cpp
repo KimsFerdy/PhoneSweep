@@ -397,12 +397,21 @@ void App::PumpSwap()
             }
         }
         if (done) {
+            // Direct deletes have no PC copy: tell them apart for the toast (before the states change).
+            size_t trashed = 0;
+            for (const auto& p : gone)
+                if (m_swap.IsDeleteOnly(p))
+                    ++trashed;
             // Each path belongs to exactly one list; the others ignore it.
             for (auto& plan : m_swap.All())
                 plan.OnDeleteResult(released, gone);
             if (!gone.empty()) {
                 m_files.RemovePaths(gone);
-                ui::Toast(std::format("Swapped {} file{} to the PC", gone.size(), gone.size() == 1 ? "" : "s"));
+                const size_t swapped = gone.size() - trashed;
+                if (swapped > 0)
+                    ui::Toast(std::format("Swapped {} file{} to the PC", swapped, swapped == 1 ? "" : "s"));
+                if (trashed > 0)
+                    ui::Toast(std::format("Deleted {} file{} from the phone", trashed, trashed == 1 ? "" : "s"));
             }
             if (gone.size() < released.size())
                 ui::Toast(std::format("{} file{} could not be removed from the phone (the PC copy is safe)", released.size() - gone.size(),

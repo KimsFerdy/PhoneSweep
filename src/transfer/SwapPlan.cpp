@@ -28,7 +28,7 @@ void SwapPlan::SetItems(std::vector<SwapItem> items, std::string serial)
     m_names.reserve(m_items.size());
     for (size_t i = 0; i < m_items.size(); ++i) {
         m_items[i].state = SwapState::Pending;
-        m_items[i].verified = m_items[i].released = m_items[i].swapped = false;
+        m_items[i].verified = m_items[i].released = m_items[i].swapped = m_items[i].deleteOnly = false;
         m_index[m_items[i].path] = i;
 
         // Two photos can share a name (IMG_0001.jpg in different folders): keep both, never overwrite.
@@ -79,6 +79,7 @@ std::optional<SaveRequest> SwapPlan::Swap(double now)
     it.decidedAt = now;
     it.verified = false;
     it.swapped = true;
+    it.deleteOnly = false;
 
     SaveRequest req;
     req.devicePath = it.path;
@@ -90,6 +91,26 @@ std::optional<SaveRequest> SwapPlan::Swap(double now)
     m_history.push_back(m_cursor);
     ++m_cursor;
     return req;
+}
+
+void SwapPlan::Delete(double now)
+{
+    if (Finished())
+        return;
+    auto& it = m_items[m_cursor];
+    it.state = SwapState::Trashing;
+    it.decidedAt = now;
+    it.verified = false;
+    it.swapped = true;
+    it.deleteOnly = true;
+    m_history.push_back(m_cursor);
+    ++m_cursor;
+}
+
+bool SwapPlan::IsDeleteOnly(const std::string& devicePath) const
+{
+    const auto it = m_index.find(devicePath);
+    return it != m_index.end() && m_items[it->second].deleteOnly;
 }
 
 bool SwapPlan::CanUndo() const
@@ -109,6 +130,7 @@ std::optional<std::string> SwapPlan::Undo()
     auto& it = m_items[idx];
     it.state = SwapState::Pending;
     it.verified = false;
+    it.deleteOnly = false;
     m_cursor = idx;
     // A copy that is still running or finishes later is harmless: the state is Pending, so OnVerified is ignored
     // and the phone file is never released. The PC copy simply stays.
@@ -142,7 +164,9 @@ std::vector<std::string> SwapPlan::TakeDue(double now)
 {
     std::vector<std::string> due;
     for (auto& it : m_items) {
-        if (it.state != SwapState::Verified || !it.verified)
+        // A swap needs its PC copy verified first; a direct delete has no copy and only waits out the Undo window.
+        const bool ready = (it.state == SwapState::Verified && it.verified) || (it.state == SwapState::Trashing && it.deleteOnly);
+        if (!ready)
             continue;
         if (now - it.decidedAt < m_window)
             continue;
@@ -220,6 +244,14 @@ bool SwapSet::InSwap(const std::string& devicePath) const
 {
     for (const auto& p : m_plans)
         if (p.InSwap(devicePath))
+            return true;
+    return false;
+}
+
+bool SwapSet::IsDeleteOnly(const std::string& devicePath) const
+{
+    for (const auto& p : m_plans)
+        if (p.IsDeleteOnly(devicePath))
             return true;
     return false;
 }

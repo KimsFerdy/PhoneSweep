@@ -64,8 +64,19 @@ void SwapPage::Build(AppContext& ctx, Category c)
     m_kit.ResetZoom();
 }
 
+void SwapPage::DoDelete(SwapPlan& plan)
+{
+    m_armed = false;
+    if (plan.Finished())
+        return;
+    m_kit.StopAudio();
+    plan.Delete(ImGui::GetTime());
+    m_kit.ResetZoom();
+}
+
 void SwapPage::DoKeep(AppContext&, SwapPlan& plan)
 {
+    m_armed = false;
     m_kit.StopAudio();
     plan.Keep(ImGui::GetTime());
     m_kit.ResetZoom();
@@ -73,6 +84,7 @@ void SwapPage::DoKeep(AppContext&, SwapPlan& plan)
 
 void SwapPage::DoSwap(AppContext& ctx, SwapPlan& plan)
 {
+    m_armed = false;
     if (plan.Finished())
         return;
     m_kit.StopAudio();
@@ -83,6 +95,7 @@ void SwapPage::DoSwap(AppContext& ctx, SwapPlan& plan)
 
 void SwapPage::DoUndo(SwapPlan& plan)
 {
+    m_armed = false;
     m_kit.StopAudio();
     plan.Undo();
     m_kit.ResetZoom();
@@ -92,10 +105,13 @@ void SwapPage::DrawStatus(AppContext& ctx)
 {
     const auto& p = ctx.swap.For(static_cast<Category>(m_tab));
     const size_t copying = p.CountIn(SwapState::Copying), waiting = p.CountIn(SwapState::Verified);
+    const size_t deleting = p.CountIn(SwapState::Trashing);
     const size_t moved = p.CountIn(SwapState::Deleted), failed = p.CountIn(SwapState::Failed), kept = p.CountIn(SwapState::Kept);
     Font f(GetFonts().ui, FontSmall);
     std::string s = std::format("{} kept   \xC2\xB7   {} copying   \xC2\xB7   {} waiting to leave the phone   \xC2\xB7   {} moved", ui::Count(kept),
         ui::Count(copying), ui::Count(waiting), ui::Count(moved));
+    if (deleting)
+        s += std::format("   \xC2\xB7   {} being deleted", ui::Count(deleting));
     if (failed)
         s += std::format("   \xC2\xB7   {} failed (still on the phone)", ui::Count(failed));
     ui::DimText(s);
@@ -108,6 +124,7 @@ void SwapPage::DrawTabs(AppContext& ctx)
     ui::Tabs(m_tab, { ICON_IMAGE "  Photos", ICON_FILM "  Videos", ICON_MUSIC "  Music", ICON_FILE_LINES "  Documents",
                         ICON_FILE_ZIPPER "  Apps", ICON_FILE "  Other" });
     if (m_tab != before) {
+        m_armed = false;
         m_kit.StopAudio();
         m_kit.ResetZoom();
     }
@@ -177,9 +194,12 @@ void SwapPage::Draw(AppContext& ctx)
     }
 
     const FileEntry& e = slot.entries[plan.Cursor()];
+    if (m_armed && m_armedPath != e.path)
+        m_armed = false; // another file is on screen now (Undo, reload): the confirmation does not carry over
+    const bool canDelete = ctx.ActiveConnected();
 
     // Preview fills the page; buttons sit below it.
-    const float footerH = S(96);
+    const float footerH = S(150);
     const ImVec2 a = ImGui::GetCursorScreenPos();
     const ImVec2 b(a.x + ImGui::GetContentRegionAvail().x, a.y + std::max(S(160), ImGui::GetContentRegionAvail().y - footerH));
     m_kit.Draw(ctx, e, a, b, cat == Category::Images);
@@ -208,17 +228,50 @@ void SwapPage::Draw(AppContext& ctx)
         DoSwap(ctx, plan);
     ImGui::SetItemTooltip("Right arrow. Copies it to the PC, checks the copy, then removes it from the phone.");
 
+    // Direct delete: no PC copy, so it asks twice. Up arrow = first press arms it, second press deletes. Down cancels.
+    ImGui::Dummy(ImVec2(0, S(2)));
+    if (!m_armed) {
+        if (ui::GhostButton(ICON_TRASH "  Delete from phone (Up arrow, twice)", ImVec2(w * 2 + gap, S(36))) && canDelete) {
+            m_armed = true;
+            m_armedPath = e.path;
+        }
+        ImGui::SetItemTooltip("Up arrow, then Up arrow again. Deletes it from the phone without saving a copy on the PC.");
+    } else {
+        if (ui::DangerButton(ICON_TRASH "  Confirm: delete from phone, no PC copy (Up arrow)", ImVec2(w * 2 + gap, S(36)), canDelete))
+            DoDelete(plan);
+        ImGui::SetItemTooltip("Up arrow. Nothing is saved on the PC. You can still Undo for a few seconds.");
+        ImGui::SameLine(0, gap);
+        if (ui::SecondaryButton("Cancel (Down arrow)", ImVec2(w, S(36))))
+            m_armed = false;
+    }
+
     ImGui::Dummy(ImVec2(0, S(4)));
     DrawStatus(ctx);
 
     // Keys: single presses only, so holding an arrow can never swap a whole roll by accident.
     if (!ImGui::GetIO().WantTextInput && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel)) {
-        if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow, false))
+        const bool left = ImGui::IsKeyPressed(ImGuiKey_LeftArrow, false);
+        const bool right = ImGui::IsKeyPressed(ImGuiKey_RightArrow, false);
+        if (ImGui::IsKeyPressed(ImGuiKey_DownArrow, false)) {
+            m_armed = false; // back to normal
+        } else if (ImGui::IsKeyPressed(ImGuiKey_UpArrow, false)) {
+            if (canDelete) {
+                if (!m_armed) {
+                    m_armed = true;
+                    m_armedPath = e.path;
+                } else {
+                    DoDelete(plan);
+                }
+            }
+        } else if (m_armed && (left || right)) {
+            m_armed = false; // a sideways key while confirming only cancels: no surprise swap
+        } else if (left) {
             DoKeep(ctx, plan);
-        else if (ImGui::IsKeyPressed(ImGuiKey_RightArrow, false) && canSwap)
+        } else if (right && canSwap) {
             DoSwap(ctx, plan);
-        else if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_Z))
+        } else if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_Z)) {
             DoUndo(plan);
+        }
     }
 }
 
